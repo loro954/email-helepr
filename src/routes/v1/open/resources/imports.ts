@@ -13,7 +13,7 @@ export const Route = createFileRoute('/v1/open/resources/imports')({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:write' })
           const body = importSchema.parse(await request.json())
           return jsonOk(importResourcesFromText(user.id, body.content, body.type), 201)
         } catch (err) {

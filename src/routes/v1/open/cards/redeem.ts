@@ -12,7 +12,7 @@ export const Route = createFileRoute('/v1/open/cards/redeem')({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'wallet:write' })
           const body = redeemSchema.parse(await request.json())
           return jsonOk(redeemCardKey(user.id, body.code))
         } catch (err) {

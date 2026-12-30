@@ -27,9 +27,12 @@ import {
   refundOrder,
   registerUser,
   revokeApiKey,
+  testMailServer,
   validateResource,
+  verifyDomain,
 } from './services'
 import { buildClearSessionCookie, buildSessionCookie, parseCookie, SESSION_COOKIE_NAME } from './auth'
+import { randomOtpCode } from './crypto'
 import type { PublicUser, ResourceType } from '../shared/types'
 
 function getSessionUserFromServerRequest(): PublicUser | null {
@@ -163,7 +166,7 @@ export const simulateInboundMailFn = createServerFn({ method: 'POST' })
     const owned = listOrders(user.id).find((o) => o.orderNo === data.orderNo)
     if (!owned) throw new AppError('Order not found.', 404, 'ORDER_NOT_FOUND')
 
-    const code = String(Math.floor(100000 + Math.random() * 899999))
+    const code = randomOtpCode()
     const slug = owned.projectSlug.replace(/[^a-z0-9]/g, '') || 'service'
     return ingestInboundEmail({
       orderNo: owned.orderNo,
@@ -197,7 +200,7 @@ export const validateResourceFn = createServerFn({ method: 'POST' })
   .validator(z.object({ resourceId: z.number().int().positive() }))
   .handler(async ({ data }) => {
     const user = requireSessionUser()
-    return validateResource(user.id, data.resourceId)
+    return await validateResource(user.id, data.resourceId)
   })
 
 export const deleteResourceFn = createServerFn({ method: 'POST' })
@@ -225,6 +228,13 @@ export const createDomainFn = createServerFn({ method: 'POST' })
     return createDomain(user.id, data.domain, data.catchAll)
   })
 
+export const verifyDomainFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ domainId: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    const user = requireSessionUser()
+    return await verifyDomain(user.id, data.domainId)
+  })
+
 export const getMailServersFn = createServerFn({ method: 'GET' }).handler(async () => {
   const user = requireSessionUser()
   return listMailServers(user.id)
@@ -238,11 +248,19 @@ export const createMailServerFn = createServerFn({ method: 'POST' })
       port: z.number().int().min(1).max(65535).default(993),
       protocol: z.enum(['imap', 'pop3', 'webhook', 'inbound_smtp']).default('imap'),
       username: z.string().min(1).max(120),
+      secret: z.string().max(512).optional(),
     }),
   )
   .handler(async ({ data }) => {
     const user = requireSessionUser()
     return createMailServer(user.id, data)
+  })
+
+export const testMailServerFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ serverId: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    const user = requireSessionUser()
+    return await testMailServer(user.id, data.serverId)
   })
 
 export const getApiKeysFn = createServerFn({ method: 'GET' }).handler(async () => {

@@ -3,7 +3,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { sha256Hex } from './crypto'
 
-const DB_PATH = process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'remail.sqlite')
+function getDbPath(): string {
+  return process.env.DATABASE_PATH || path.join(process.cwd(), 'data', 'remail.sqlite')
+}
+
+function shouldSeedDemo(): boolean {
+  if (process.env.SEED_DEMO === 'true') return true
+  if (process.env.SEED_DEMO === 'false') return false
+  return process.env.NODE_ENV !== 'production'
+}
 
 declare global {
   // eslint-disable-next-line no-var
@@ -38,7 +46,7 @@ function initSchema(db: Database) {
       name TEXT NOT NULL,
       prefix TEXT NOT NULL,
       key_hash TEXT NOT NULL UNIQUE,
-      scopes TEXT NOT NULL DEFAULT 'orders:write,pickup:read,resources:write,wallet:read',
+      scopes TEXT NOT NULL DEFAULT 'orders:write,pickup:read,resources:write,wallet:read,wallet:write',
       rate_limit_per_min INTEGER NOT NULL DEFAULT 120,
       last_used_at TEXT,
       is_active INTEGER NOT NULL DEFAULT 1,
@@ -69,7 +77,9 @@ function initSchema(db: Database) {
       port INTEGER NOT NULL DEFAULT 993,
       protocol TEXT NOT NULL DEFAULT 'imap',
       username TEXT NOT NULL,
+      secret_encrypted TEXT,
       status TEXT NOT NULL DEFAULT 'healthy',
+      last_checked_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
 
@@ -81,6 +91,8 @@ function initSchema(db: Database) {
       verified INTEGER NOT NULL DEFAULT 0,
       dns_target TEXT NOT NULL DEFAULT 'mx.remail-local.dev',
       mailbox_count INTEGER NOT NULL DEFAULT 0,
+      last_checked_at TEXT,
+      last_error TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
 
@@ -92,6 +104,8 @@ function initSchema(db: Database) {
       email TEXT NOT NULL UNIQUE,
       suffix TEXT NOT NULL,
       credential_meta TEXT NOT NULL DEFAULT '',
+      credential_encrypted TEXT,
+      is_public INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'valid',
       last_checked_at TEXT,
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -160,6 +174,20 @@ function initSchema(db: Database) {
       created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     );
   `)
+
+  ensureColumn(db, 'mail_servers', 'secret_encrypted', 'TEXT')
+  ensureColumn(db, 'mail_servers', 'last_checked_at', 'TEXT')
+  ensureColumn(db, 'domains', 'last_checked_at', 'TEXT')
+  ensureColumn(db, 'domains', 'last_error', 'TEXT')
+  ensureColumn(db, 'resources', 'credential_encrypted', 'TEXT')
+  ensureColumn(db, 'resources', 'is_public', 'INTEGER NOT NULL DEFAULT 0')
+}
+
+function ensureColumn(db: Database, table: string, column: string, definition: string) {
+  const cols = db.query(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
 }
 
 function seedDatabase(db: Database) {
@@ -218,6 +246,10 @@ function seedDatabase(db: Database) {
     )
   }
 
+  if (!shouldSeedDemo()) {
+    return
+  }
+
   const existingCards = db.query('SELECT COUNT(*) as count FROM card_keys').get() as { count: number }
   if (existingCards.count === 0) {
     const insertCard = db.prepare('INSERT INTO card_keys (code, amount_cents) VALUES (?, ?)')
@@ -248,7 +280,7 @@ function seedDatabase(db: Database) {
       'Sandbox Demo Key',
       demoApiKey.slice(0, 16),
       sha256Hex(demoApiKey),
-      'orders:write,pickup:read,resources:write,wallet:read',
+      'orders:write,pickup:read,resources:write,wallet:read,wallet:write',
       120,
     )
 
@@ -260,12 +292,12 @@ function seedDatabase(db: Database) {
     db.prepare('INSERT INTO domains (user_id, domain, catch_all, verified, dns_target, mailbox_count) VALUES (?, ?, 1, 1, ?, 4)').run(
       userId,
       'mail.demo-relay.io',
-      'mx.remail-local.dev',
+      process.env.INBOUND_MX_TARGET || 'mx.remail-local.dev',
     )
 
     const insertResource = db.prepare(`
-      INSERT INTO resources (user_id, server_id, type, email, suffix, credential_meta, status, last_checked_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      INSERT INTO resources (user_id, server_id, type, email, suffix, credential_meta, is_public, status, last_checked_at)
+      VALUES (?, ?, ?, ?, ?, ?, 1, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
     `)
 
     const resourceRows: Array<[string, string, string, string, string]> = [
@@ -293,7 +325,7 @@ function seedDatabase(db: Database) {
     const completedOrder = db
       .prepare(`
         INSERT INTO orders (order_no, user_id, project_id, resource_id, service_mode, supply, email_suffix, delivery_email, price_cents, status, verification_code, expires_at, completed_at)
-        VALUES (?, ?, ?, ?, 'code', 'public_only', 'outlook.com', 'alex.morgan.01@outlook.com', 15, 'completed', '482913', datetime('now', '+10 minutes'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        VALUES (?, ?, ?, ?, 'code', 'public_only', 'outlook.com', 'alex.morgan.01@outlook.com', 15, 'completed', '482913', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+10 minutes'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
       `)
       .run('RM20261230A1B2', userId, firstProject.id, completedResource.id)
 
@@ -323,11 +355,19 @@ function seedDatabase(db: Database) {
 
 export function getDb(): Database {
   if (!globalThis.__remailDb) {
-    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true })
-    const db = new Database(DB_PATH, { create: true })
+    const dbPath = getDbPath()
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+    const db = new Database(dbPath, { create: true })
     initSchema(db)
     seedDatabase(db)
     globalThis.__remailDb = db
   }
   return globalThis.__remailDb
+}
+
+export function closeDb(): void {
+  if (globalThis.__remailDb) {
+    globalThis.__remailDb.close()
+    globalThis.__remailDb = undefined
+  }
 }

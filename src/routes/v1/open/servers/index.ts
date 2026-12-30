@@ -9,14 +9,15 @@ const serverSchema = z.object({
   port: z.number().int().min(1).max(65535).default(993),
   protocol: z.enum(['imap', 'pop3', 'webhook', 'inbound_smtp']).default('imap'),
   username: z.string().min(1).max(120),
+  secret: z.string().max(512).optional(),
 })
 
-export const Route = createFileRoute('/v1/open/servers')({
+export const Route = createFileRoute('/v1/open/servers/')({
   server: {
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:read' })
           return jsonOk({ items: listMailServers(user.id) })
         } catch (err) {
           return jsonError(err)
@@ -24,7 +25,7 @@ export const Route = createFileRoute('/v1/open/servers')({
       },
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:write' })
           const body = serverSchema.parse(await request.json())
           return jsonOk({ server: createMailServer(user.id, body) }, 201)
         } catch (err) {

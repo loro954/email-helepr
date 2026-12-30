@@ -7,7 +7,7 @@ export const Route = createFileRoute('/v1/open/orders/$orderNo')({
     handlers: {
       GET: async ({ request, params }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'orders:read' })
           const order = getOrderByNo(user.id, params.orderNo)
           if (!order) throw new AppError('Order not found.', 404, 'ORDER_NOT_FOUND')
           return jsonOk({ order })
