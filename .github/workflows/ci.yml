@@ -76,16 +76,16 @@ jobs:
     container: ghcr.io/railwayapp/cli:latest
     env:
       RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
-      RAILWAY_PROJECT_ID: 8c323fc4-f643-4cc7-a856-4df0a154e61c
-      RAILWAY_ENVIRONMENT_ID: 02644b99-576d-4867-9aba-f611db6dea32
-      RAILWAY_SERVICE_ID: e59bc107-4c70-41b9-a4ba-4fc301e20552
+      RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+      RAILWAY_ENVIRONMENT_ID: ${{ vars.RAILWAY_ENVIRONMENT_ID }}
+      RAILWAY_SERVICE_ID: ${{ vars.RAILWAY_SERVICE_ID }}
       IMAGE_REF: ${{ needs.build-and-push.outputs.image_ref }}
     steps:
       - name: Update Railway service to pushed image tag
         shell: sh
         run: |
-          if [ -z "$RAILWAY_API_TOKEN" ]; then
-            echo "::warning::RAILWAY_API_TOKEN secret is not set; skipping Railway deploy."
+          if [ -z "$RAILWAY_API_TOKEN" ] || [ -z "$RAILWAY_PROJECT_ID" ] || [ -z "$RAILWAY_ENVIRONMENT_ID" ] || [ -z "$RAILWAY_SERVICE_ID" ]; then
+            echo "::warning::RAILWAY_API_TOKEN secret and RAILWAY_PROJECT_ID / RAILWAY_ENVIRONMENT_ID / RAILWAY_SERVICE_ID variables are required; skipping Railway deploy."
             exit 0
           fi
           railway environment edit \
