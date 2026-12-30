@@ -1,0 +1,9 @@
+{
+  "install": "export PATH=\"/usr/local/bun/bin:$HOME/.bun/bin:$PATH\"; if ! command -v bun >/dev/null 2>&1; then curl -fsSL https://bun.sh/install | bash && export PATH=\"$HOME/.bun/bin:$PATH\"; fi; bun install && bun run build",
+  "terminals": [
+    {
+      "name": "ReMail Dev Server",
+      "command": "export PATH=\"/usr/local/bun/bin:$HOME/.bun/bin:$PATH\" && bun run dev"
+    }
+  ]
+}
