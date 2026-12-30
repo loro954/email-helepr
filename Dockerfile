@@ -1,5 +1,5 @@
 # Stage 1: Install dependencies & build unified TanStack Start bundle
-FROM oven/bun:1.2 AS builder
+FROM oven/bun:1 AS builder
 WORKDIR /app
 
 COPY package.json ./
@@ -9,7 +9,7 @@ COPY . .
 RUN bun run build
 
 # Stage 2: Minimal production runtime
-FROM oven/bun:1.2 AS runner
+FROM oven/bun:1 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
