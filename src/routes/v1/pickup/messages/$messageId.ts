@@ -7,7 +7,7 @@ export const Route = createFileRoute('/v1/pickup/messages/$messageId')({
     handlers: {
       GET: async ({ request, params }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'pickup:read' })
           const id = Number(params.messageId)
           if (!Number.isInteger(id) || id <= 0) {
             throw new AppError('Invalid messageId.', 400, 'INVALID_MESSAGE_ID')

@@ -19,12 +19,11 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as V1HealthRouteImport } from './routes/v1/health'
 import { Route as V1OpenapiDotjsonRouteImport } from './routes/v1/openapi[.]json'
 import { Route as V1InboundWebhookRouteImport } from './routes/v1/inbound/webhook'
-import { Route as V1OpenDomainsRouteImport } from './routes/v1/open/domains'
-import { Route as V1OpenServersRouteImport } from './routes/v1/open/servers'
 import { Route as V1PickupIndexRouteImport } from './routes/v1/pickup/index'
 import { Route as V1PickupBatchRouteImport } from './routes/v1/pickup/batch'
 import { Route as V1OpenApikeyProfileRouteImport } from './routes/v1/open/apikey/profile'
 import { Route as V1OpenCardsRedeemRouteImport } from './routes/v1/open/cards/redeem'
+import { Route as V1OpenDomainsIndexRouteImport } from './routes/v1/open/domains/index'
 import { Route as V1OpenOrdersIndexRouteImport } from './routes/v1/open/orders/index'
 import { Route as V1OpenOrdersOrderNoRouteImport } from './routes/v1/open/orders/$orderNo'
 import { Route as V1OpenOrdersBatchRouteImport } from './routes/v1/open/orders/batch'
@@ -32,11 +31,14 @@ import { Route as V1OpenProjectsIndexRouteImport } from './routes/v1/open/projec
 import { Route as V1OpenProjectsProjectIdRouteImport } from './routes/v1/open/projects/$projectId'
 import { Route as V1OpenResourcesIndexRouteImport } from './routes/v1/open/resources/index'
 import { Route as V1OpenResourcesImportsRouteImport } from './routes/v1/open/resources/imports'
+import { Route as V1OpenServersIndexRouteImport } from './routes/v1/open/servers/index'
 import { Route as V1OpenWalletIndexRouteImport } from './routes/v1/open/wallet/index'
 import { Route as V1OpenWalletTransactionsRouteImport } from './routes/v1/open/wallet/transactions'
 import { Route as V1PickupMessagesMessageIdRouteImport } from './routes/v1/pickup/messages/$messageId'
+import { Route as V1OpenDomainsDomainIdVerifyRouteImport } from './routes/v1/open/domains/$domainId/verify'
 import { Route as V1OpenResourcesResourceIdIndexRouteImport } from './routes/v1/open/resources/$resourceId/index'
 import { Route as V1OpenResourcesResourceIdValidateRouteImport } from './routes/v1/open/resources/$resourceId/validate'
+import { Route as V1OpenServersServerIdTestRouteImport } from './routes/v1/open/servers/$serverId/test'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -88,16 +90,6 @@ const V1InboundWebhookRoute = V1InboundWebhookRouteImport.update({
   path: '/v1/inbound/webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
-const V1OpenDomainsRoute = V1OpenDomainsRouteImport.update({
-  id: '/v1/open/domains',
-  path: '/v1/open/domains',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const V1OpenServersRoute = V1OpenServersRouteImport.update({
-  id: '/v1/open/servers',
-  path: '/v1/open/servers',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const V1PickupIndexRoute = V1PickupIndexRouteImport.update({
   id: '/v1/pickup/',
   path: '/v1/pickup/',
@@ -116,6 +108,11 @@ const V1OpenApikeyProfileRoute = V1OpenApikeyProfileRouteImport.update({
 const V1OpenCardsRedeemRoute = V1OpenCardsRedeemRouteImport.update({
   id: '/v1/open/cards/redeem',
   path: '/v1/open/cards/redeem',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1OpenDomainsIndexRoute = V1OpenDomainsIndexRouteImport.update({
+  id: '/v1/open/domains/',
+  path: '/v1/open/domains/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const V1OpenOrdersIndexRoute = V1OpenOrdersIndexRouteImport.update({
@@ -153,6 +150,11 @@ const V1OpenResourcesImportsRoute = V1OpenResourcesImportsRouteImport.update({
   path: '/v1/open/resources/imports',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1OpenServersIndexRoute = V1OpenServersIndexRouteImport.update({
+  id: '/v1/open/servers/',
+  path: '/v1/open/servers/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const V1OpenWalletIndexRoute = V1OpenWalletIndexRouteImport.update({
   id: '/v1/open/wallet/',
   path: '/v1/open/wallet/',
@@ -170,6 +172,12 @@ const V1PickupMessagesMessageIdRoute =
     path: '/v1/pickup/messages/$messageId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const V1OpenDomainsDomainIdVerifyRoute =
+  V1OpenDomainsDomainIdVerifyRouteImport.update({
+    id: '/v1/open/domains/$domainId/verify',
+    path: '/v1/open/domains/$domainId/verify',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const V1OpenResourcesResourceIdIndexRoute =
   V1OpenResourcesResourceIdIndexRouteImport.update({
     id: '/v1/open/resources/$resourceId/',
@@ -180,6 +188,12 @@ const V1OpenResourcesResourceIdValidateRoute =
   V1OpenResourcesResourceIdValidateRouteImport.update({
     id: '/v1/open/resources/$resourceId/validate',
     path: '/v1/open/resources/$resourceId/validate',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1OpenServersServerIdTestRoute =
+  V1OpenServersServerIdTestRouteImport.update({
+    id: '/v1/open/servers/$serverId/test',
+    path: '/v1/open/servers/$serverId/test',
     getParentRoute: () => rootRouteImport,
   } as any)
 
@@ -194,8 +208,6 @@ export interface FileRoutesByFullPath {
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
-  '/v1/open/domains': typeof V1OpenDomainsRoute
-  '/v1/open/servers': typeof V1OpenServersRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup/': typeof V1PickupIndexRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
@@ -206,11 +218,15 @@ export interface FileRoutesByFullPath {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/open/domains/': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders/': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects/': typeof V1OpenProjectsIndexRoute
   '/v1/open/resources/': typeof V1OpenResourcesIndexRoute
+  '/v1/open/servers/': typeof V1OpenServersIndexRoute
   '/v1/open/wallet/': typeof V1OpenWalletIndexRoute
+  '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId/': typeof V1OpenResourcesResourceIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -224,8 +240,6 @@ export interface FileRoutesByTo {
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
-  '/v1/open/domains': typeof V1OpenDomainsRoute
-  '/v1/open/servers': typeof V1OpenServersRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup': typeof V1PickupIndexRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
@@ -236,11 +250,15 @@ export interface FileRoutesByTo {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/open/domains': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects': typeof V1OpenProjectsIndexRoute
   '/v1/open/resources': typeof V1OpenResourcesIndexRoute
+  '/v1/open/servers': typeof V1OpenServersIndexRoute
   '/v1/open/wallet': typeof V1OpenWalletIndexRoute
+  '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId': typeof V1OpenResourcesResourceIdIndexRoute
 }
 export interface FileRoutesById {
@@ -255,8 +273,6 @@ export interface FileRoutesById {
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
-  '/v1/open/domains': typeof V1OpenDomainsRoute
-  '/v1/open/servers': typeof V1OpenServersRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup/': typeof V1PickupIndexRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
@@ -267,11 +283,15 @@ export interface FileRoutesById {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/open/domains/': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders/': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects/': typeof V1OpenProjectsIndexRoute
   '/v1/open/resources/': typeof V1OpenResourcesIndexRoute
+  '/v1/open/servers/': typeof V1OpenServersIndexRoute
   '/v1/open/wallet/': typeof V1OpenWalletIndexRoute
+  '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId/': typeof V1OpenResourcesResourceIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -287,8 +307,6 @@ export interface FileRouteTypes {
     | '/v1/health'
     | '/v1/openapi.json'
     | '/v1/inbound/webhook'
-    | '/v1/open/domains'
-    | '/v1/open/servers'
     | '/v1/pickup/batch'
     | '/v1/pickup/'
     | '/v1/open/apikey/profile'
@@ -299,11 +317,15 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/open/domains/'
     | '/v1/open/orders/'
     | '/v1/open/projects/'
     | '/v1/open/resources/'
+    | '/v1/open/servers/'
     | '/v1/open/wallet/'
+    | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -317,8 +339,6 @@ export interface FileRouteTypes {
     | '/v1/health'
     | '/v1/openapi.json'
     | '/v1/inbound/webhook'
-    | '/v1/open/domains'
-    | '/v1/open/servers'
     | '/v1/pickup/batch'
     | '/v1/pickup'
     | '/v1/open/apikey/profile'
@@ -329,11 +349,15 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/open/domains'
     | '/v1/open/orders'
     | '/v1/open/projects'
     | '/v1/open/resources'
+    | '/v1/open/servers'
     | '/v1/open/wallet'
+    | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId'
   id:
     | '__root__'
@@ -347,8 +371,6 @@ export interface FileRouteTypes {
     | '/v1/health'
     | '/v1/openapi.json'
     | '/v1/inbound/webhook'
-    | '/v1/open/domains'
-    | '/v1/open/servers'
     | '/v1/pickup/batch'
     | '/v1/pickup/'
     | '/v1/open/apikey/profile'
@@ -359,11 +381,15 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/open/domains/'
     | '/v1/open/orders/'
     | '/v1/open/projects/'
     | '/v1/open/resources/'
+    | '/v1/open/servers/'
     | '/v1/open/wallet/'
+    | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId/'
   fileRoutesById: FileRoutesById
 }
@@ -378,8 +404,6 @@ export interface RootRouteChildren {
   V1HealthRoute: typeof V1HealthRoute
   V1OpenapiDotjsonRoute: typeof V1OpenapiDotjsonRoute
   V1InboundWebhookRoute: typeof V1InboundWebhookRoute
-  V1OpenDomainsRoute: typeof V1OpenDomainsRoute
-  V1OpenServersRoute: typeof V1OpenServersRoute
   V1PickupBatchRoute: typeof V1PickupBatchRoute
   V1PickupIndexRoute: typeof V1PickupIndexRoute
   V1OpenApikeyProfileRoute: typeof V1OpenApikeyProfileRoute
@@ -390,11 +414,15 @@ export interface RootRouteChildren {
   V1OpenResourcesImportsRoute: typeof V1OpenResourcesImportsRoute
   V1OpenWalletTransactionsRoute: typeof V1OpenWalletTransactionsRoute
   V1PickupMessagesMessageIdRoute: typeof V1PickupMessagesMessageIdRoute
+  V1OpenDomainsIndexRoute: typeof V1OpenDomainsIndexRoute
   V1OpenOrdersIndexRoute: typeof V1OpenOrdersIndexRoute
   V1OpenProjectsIndexRoute: typeof V1OpenProjectsIndexRoute
   V1OpenResourcesIndexRoute: typeof V1OpenResourcesIndexRoute
+  V1OpenServersIndexRoute: typeof V1OpenServersIndexRoute
   V1OpenWalletIndexRoute: typeof V1OpenWalletIndexRoute
+  V1OpenDomainsDomainIdVerifyRoute: typeof V1OpenDomainsDomainIdVerifyRoute
   V1OpenResourcesResourceIdValidateRoute: typeof V1OpenResourcesResourceIdValidateRoute
+  V1OpenServersServerIdTestRoute: typeof V1OpenServersServerIdTestRoute
   V1OpenResourcesResourceIdIndexRoute: typeof V1OpenResourcesResourceIdIndexRoute
 }
 
@@ -470,20 +498,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1InboundWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/v1/open/domains': {
-      id: '/v1/open/domains'
-      path: '/v1/open/domains'
-      fullPath: '/v1/open/domains'
-      preLoaderRoute: typeof V1OpenDomainsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/v1/open/servers': {
-      id: '/v1/open/servers'
-      path: '/v1/open/servers'
-      fullPath: '/v1/open/servers'
-      preLoaderRoute: typeof V1OpenServersRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/v1/pickup/': {
       id: '/v1/pickup/'
       path: '/v1/pickup'
@@ -510,6 +524,13 @@ declare module '@tanstack/react-router' {
       path: '/v1/open/cards/redeem'
       fullPath: '/v1/open/cards/redeem'
       preLoaderRoute: typeof V1OpenCardsRedeemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/open/domains/': {
+      id: '/v1/open/domains/'
+      path: '/v1/open/domains'
+      fullPath: '/v1/open/domains/'
+      preLoaderRoute: typeof V1OpenDomainsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/v1/open/orders/': {
@@ -561,6 +582,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1OpenResourcesImportsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/open/servers/': {
+      id: '/v1/open/servers/'
+      path: '/v1/open/servers'
+      fullPath: '/v1/open/servers/'
+      preLoaderRoute: typeof V1OpenServersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/open/wallet/': {
       id: '/v1/open/wallet/'
       path: '/v1/open/wallet'
@@ -582,6 +610,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1PickupMessagesMessageIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/open/domains/$domainId/verify': {
+      id: '/v1/open/domains/$domainId/verify'
+      path: '/v1/open/domains/$domainId/verify'
+      fullPath: '/v1/open/domains/$domainId/verify'
+      preLoaderRoute: typeof V1OpenDomainsDomainIdVerifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/open/resources/$resourceId/': {
       id: '/v1/open/resources/$resourceId/'
       path: '/v1/open/resources/$resourceId'
@@ -594,6 +629,13 @@ declare module '@tanstack/react-router' {
       path: '/v1/open/resources/$resourceId/validate'
       fullPath: '/v1/open/resources/$resourceId/validate'
       preLoaderRoute: typeof V1OpenResourcesResourceIdValidateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/open/servers/$serverId/test': {
+      id: '/v1/open/servers/$serverId/test'
+      path: '/v1/open/servers/$serverId/test'
+      fullPath: '/v1/open/servers/$serverId/test'
+      preLoaderRoute: typeof V1OpenServersServerIdTestRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -610,8 +652,6 @@ const rootRouteChildren: RootRouteChildren = {
   V1HealthRoute: V1HealthRoute,
   V1OpenapiDotjsonRoute: V1OpenapiDotjsonRoute,
   V1InboundWebhookRoute: V1InboundWebhookRoute,
-  V1OpenDomainsRoute: V1OpenDomainsRoute,
-  V1OpenServersRoute: V1OpenServersRoute,
   V1PickupBatchRoute: V1PickupBatchRoute,
   V1PickupIndexRoute: V1PickupIndexRoute,
   V1OpenApikeyProfileRoute: V1OpenApikeyProfileRoute,
@@ -622,12 +662,16 @@ const rootRouteChildren: RootRouteChildren = {
   V1OpenResourcesImportsRoute: V1OpenResourcesImportsRoute,
   V1OpenWalletTransactionsRoute: V1OpenWalletTransactionsRoute,
   V1PickupMessagesMessageIdRoute: V1PickupMessagesMessageIdRoute,
+  V1OpenDomainsIndexRoute: V1OpenDomainsIndexRoute,
   V1OpenOrdersIndexRoute: V1OpenOrdersIndexRoute,
   V1OpenProjectsIndexRoute: V1OpenProjectsIndexRoute,
   V1OpenResourcesIndexRoute: V1OpenResourcesIndexRoute,
+  V1OpenServersIndexRoute: V1OpenServersIndexRoute,
   V1OpenWalletIndexRoute: V1OpenWalletIndexRoute,
+  V1OpenDomainsDomainIdVerifyRoute: V1OpenDomainsDomainIdVerifyRoute,
   V1OpenResourcesResourceIdValidateRoute:
     V1OpenResourcesResourceIdValidateRoute,
+  V1OpenServersServerIdTestRoute: V1OpenServersServerIdTestRoute,
   V1OpenResourcesResourceIdIndexRoute: V1OpenResourcesResourceIdIndexRoute,
 }
 export const routeTree = rootRouteImport

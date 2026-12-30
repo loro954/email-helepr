@@ -8,12 +8,12 @@ const domainSchema = z.object({
   catchAll: z.boolean().default(true),
 })
 
-export const Route = createFileRoute('/v1/open/domains')({
+export const Route = createFileRoute('/v1/open/domains/')({
   server: {
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:read' })
           return jsonOk({ items: listDomains(user.id) })
         } catch (err) {
           return jsonError(err)
@@ -21,7 +21,7 @@ export const Route = createFileRoute('/v1/open/domains')({
       },
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:write' })
           const body = domainSchema.parse(await request.json())
           return jsonOk({ domain: createDomain(user.id, body.domain, body.catchAll) }, 201)
         } catch (err) {

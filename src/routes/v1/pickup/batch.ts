@@ -12,7 +12,7 @@ export const Route = createFileRoute('/v1/pickup/batch')({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'pickup:read' })
           const body = batchPickupSchema.parse(await request.json())
           const items = body.orderNos.map((orderNo) => {
             try {

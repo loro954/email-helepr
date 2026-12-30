@@ -196,6 +196,32 @@ export const OPENAPI_ENDPOINTS: OpenApiEndpoint[] = [
     sampleResponse: { domain: { id: 2, domain: 'inbox.example.com', dnsTarget: 'mx.remail-local.dev', verified: false } },
   },
   {
+    id: 'verify-domain',
+    group: 'resources',
+    method: 'POST',
+    path: '/v1/open/domains/1/verify',
+    summary: 'Verify domain MX records',
+    description: 'Runs a live DNS MX lookup to confirm the domain routes mail to the configured MX target.',
+    authRequired: true,
+    sampleResponse: {
+      domain: { id: 1, domain: 'inbox.example.com', verified: true, dnsTarget: 'mx.remail-local.dev' },
+      check: { verified: true, expectedTarget: 'mx.remail-local.dev', records: [{ exchange: 'mx.remail-local.dev', priority: 10 }] },
+    },
+  },
+  {
+    id: 'test-server',
+    group: 'resources',
+    method: 'POST',
+    path: '/v1/open/servers/1/test',
+    summary: 'Test mail server connectivity',
+    description: 'Opens a TCP/TLS connection (or HTTP HEAD for webhooks) and validates the greeting banner.',
+    authRequired: true,
+    sampleResponse: {
+      server: { id: 1, name: 'Primary IMAP Relay', status: 'healthy' },
+      check: { healthy: true, latencyMs: 42, banner: '* OK Dovecot ready.' },
+    },
+  },
+  {
     id: 'get-wallet',
     group: 'finance',
     method: 'GET',
@@ -232,7 +258,7 @@ export const OPENAPI_ENDPOINTS: OpenApiEndpoint[] = [
     method: 'POST',
     path: '/v1/inbound/webhook',
     summary: 'Inbound email webhook',
-    description: 'Ingests an incoming email payload, extracts any OTP verification code, and completes matching active orders.',
+    description: 'Ingests generic, Resend, Mailgun (JSON/form), or raw RFC 5322 MIME payloads, extracts OTP codes, and completes active orders. Requires X-Webhook-Secret in production.',
     authRequired: false,
     sampleBody: {
       to: 'casey.chen.19@outlook.com',
@@ -240,6 +266,6 @@ export const OPENAPI_ENDPOINTS: OpenApiEndpoint[] = [
       subject: 'Your GitHub launch code: 739104',
       text: 'Enter code 739104 to verify your sign-in attempt.',
     },
-    sampleResponse: { matchedOrderNo: 'RM20261230C3D4', extractedCode: '739104' },
+    sampleResponse: { provider: 'generic', matchedOrderNo: 'RM20261230C3D4', extractedCode: '739104' },
   },
 ]

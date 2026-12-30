@@ -1,5 +1,21 @@
 import { getDb } from './db'
-import { extractVerificationCode, generateApiKey, generateOrderNo, randomToken, sha256Hex } from './crypto'
+import {
+  encryptSecret,
+  extractVerificationCode,
+  generateApiKey,
+  generateOrderNo,
+  randomSuffix,
+  randomToken,
+  sha256Hex,
+} from './crypto'
+import {
+  lookupMxRecords,
+  testMailServerConnectivity,
+  verifyDomainMx,
+  type DomainVerifyResult,
+  type MxCheckResult,
+  type ServerConnectivityResult,
+} from './mail-checks'
 import type {
   AnnouncementDTO,
   ApiKeyDTO,
@@ -91,6 +107,39 @@ function mapResource(row: Record<string, unknown>): ResourceDTO {
     email: String(row.email),
     suffix: String(row.suffix),
     status: String(row.status) as ResourceStatus,
+    isPublic: Boolean(row.is_public),
+    hasCredentials: Boolean(row.credential_encrypted),
+    lastCheckedAt: row.last_checked_at == null ? null : String(row.last_checked_at),
+    createdAt: String(row.created_at),
+  }
+}
+
+function mapDomain(row: Record<string, unknown>): DomainDTO {
+  return {
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    domain: String(row.domain),
+    catchAll: Boolean(row.catch_all),
+    verified: Boolean(row.verified),
+    dnsTarget: String(row.dns_target),
+    mailboxCount: Number(row.mailbox_count),
+    lastCheckedAt: row.last_checked_at == null ? null : String(row.last_checked_at),
+    lastError: row.last_error == null ? null : String(row.last_error),
+    createdAt: String(row.created_at),
+  }
+}
+
+function mapMailServer(row: Record<string, unknown>): MailServerDTO {
+  return {
+    id: Number(row.id),
+    userId: Number(row.user_id),
+    name: String(row.name),
+    host: String(row.host),
+    port: Number(row.port),
+    protocol: String(row.protocol),
+    username: String(row.username),
+    status: String(row.status),
+    hasSecret: Boolean(row.secret_encrypted),
     lastCheckedAt: row.last_checked_at == null ? null : String(row.last_checked_at),
     createdAt: String(row.created_at),
   }
@@ -268,7 +317,7 @@ export function listApiKeys(userId: number): ApiKeyDTO[] {
 export function createApiKey(userId: number, name: string, scopes?: string): { apiKey: ApiKeyDTO; rawKey: string } {
   const db = getDb()
   const { raw, prefix, hash } = generateApiKey()
-  const cleanScopes = scopes?.trim() || 'orders:write,pickup:read,resources:write,wallet:read'
+  const cleanScopes = scopes?.trim() || 'orders:write,pickup:read,resources:write,wallet:read,wallet:write'
   const res = db
     .prepare('INSERT INTO api_keys (user_id, name, prefix, key_hash, scopes) VALUES (?, ?, ?, ?, ?)')
     .run(userId, name.trim() || 'API Key', prefix, hash, cleanScopes)
@@ -405,14 +454,36 @@ export function createOrder(input: CreateOrderInput): OrderDTO {
       throw new AppError('Insufficient wallet credits. Redeem a card key or add credits first.', 402, 'INSUFFICIENT_BALANCE')
     }
 
-    // Try picking an available valid mailbox matching the requested suffix
-    const resource = db
-      .query(`SELECT id, email FROM resources WHERE status = 'valid' AND suffix = ? ORDER BY id ASC LIMIT 1`)
-      .get(suffix) as { id: number; email: string } | null
+    // Enforce multi-tenant isolation and supply mode when selecting a mailbox
+    let resource: { id: number; email: string } | null = null
+    if (supply === 'private_only') {
+      resource = db
+        .query(`SELECT id, email FROM resources WHERE user_id = ? AND is_public = 0 AND status = 'valid' AND suffix = ? ORDER BY id ASC LIMIT 1`)
+        .get(input.userId, suffix) as { id: number; email: string } | null
+      if (!resource) {
+        throw new AppError(
+          `No valid private mailbox available for suffix "${suffix}". Import and validate a private resource first.`,
+          409,
+          'NO_PRIVATE_RESOURCE',
+        )
+      }
+    } else if (supply === 'mixed') {
+      resource =
+        (db
+          .query(`SELECT id, email FROM resources WHERE user_id = ? AND is_public = 0 AND status = 'valid' AND suffix = ? ORDER BY id ASC LIMIT 1`)
+          .get(input.userId, suffix) as { id: number; email: string } | null) ??
+        (db
+          .query(`SELECT id, email FROM resources WHERE is_public = 1 AND status = 'valid' AND suffix = ? ORDER BY id ASC LIMIT 1`)
+          .get(suffix) as { id: number; email: string } | null)
+    } else {
+      resource = db
+        .query(`SELECT id, email FROM resources WHERE is_public = 1 AND status = 'valid' AND suffix = ? ORDER BY id ASC LIMIT 1`)
+        .get(suffix) as { id: number; email: string } | null
+    }
 
     const deliveryEmail = resource
       ? resource.email
-      : `${project.slug}.${Math.random().toString(36).slice(2, 8)}@${suffix}`
+      : `${project.slug}.${randomSuffix(6)}@${suffix}`
 
     const orderNo = generateOrderNo()
     createdOrderNo = orderNo
@@ -533,44 +604,55 @@ export function ingestInboundEmail(params: {
   const db = getDb()
   const to = params.toAddress.trim().toLowerCase()
 
-  const order = params.orderNo
-    ? (db
-        .query(`SELECT o.id, o.order_no, o.resource_id, p.match_regex FROM orders o JOIN projects p ON p.id = o.project_id WHERE o.order_no = ? LIMIT 1`)
-        .get(params.orderNo) as { id: number; order_no: string; resource_id: number | null; match_regex: string } | null)
-    : (db
-        .query(`SELECT o.id, o.order_no, o.resource_id, p.match_regex FROM orders o JOIN projects p ON p.id = o.project_id WHERE lower(o.delivery_email) = ? AND o.status = 'active' ORDER BY o.id DESC LIMIT 1`)
-        .get(to) as { id: number; order_no: string; resource_id: number | null; match_regex: string } | null)
+  let insertedId = 0
+  let matchedOrderNo: string | null = null
+  let extractedCode: string | null = null
 
-  const extractedCode = extractVerificationCode(params.subject, params.bodyText, order?.match_regex)
+  const tx = db.transaction(() => {
+    const order = params.orderNo
+      ? (db
+          .query(`SELECT o.id, o.order_no, o.resource_id, p.match_regex FROM orders o JOIN projects p ON p.id = o.project_id WHERE o.order_no = ? AND o.status = 'active' LIMIT 1`)
+          .get(params.orderNo) as { id: number; order_no: string; resource_id: number | null; match_regex: string } | null)
+      : (db
+          .query(`SELECT o.id, o.order_no, o.resource_id, p.match_regex FROM orders o JOIN projects p ON p.id = o.project_id WHERE lower(o.delivery_email) = ? AND o.status = 'active' ORDER BY o.id DESC LIMIT 1`)
+          .get(to) as { id: number; order_no: string; resource_id: number | null; match_regex: string } | null)
 
-  const resourceRow = db.query(`SELECT id FROM resources WHERE lower(email) = ? LIMIT 1`).get(to) as { id: number } | null
-  const resourceId = order?.resource_id ?? resourceRow?.id ?? null
+    extractedCode = extractVerificationCode(params.subject, params.bodyText, order?.match_regex)
+    matchedOrderNo = order?.order_no ?? null
 
-  const inserted = db
-    .prepare(`
-      INSERT INTO messages (order_id, resource_id, from_address, to_address, subject, body_text, body_html, extracted_code)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-    .run(order?.id ?? null, resourceId, params.fromAddress.trim(), to, params.subject.trim(), params.bodyText, params.bodyHtml ?? null, extractedCode)
+    const resourceRow = db.query(`SELECT id FROM resources WHERE lower(email) = ? LIMIT 1`).get(to) as { id: number } | null
+    const resourceId = order?.resource_id ?? resourceRow?.id ?? null
 
-  if (order) {
-    db.prepare(`
-      UPDATE orders
-      SET verification_code = COALESCE(?, verification_code),
-          status = CASE WHEN ? IS NOT NULL THEN 'completed' ELSE status END,
-          completed_at = CASE WHEN ? IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE completed_at END
-      WHERE id = ?
-    `).run(extractedCode, extractedCode, extractedCode, order.id)
+    const inserted = db
+      .prepare(`
+        INSERT INTO messages (order_id, resource_id, from_address, to_address, subject, body_text, body_html, extracted_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `)
+      .run(order?.id ?? null, resourceId, params.fromAddress.trim(), to, params.subject.trim(), params.bodyText, params.bodyHtml ?? null, extractedCode)
 
-    if (extractedCode && order.resource_id != null) {
-      db.prepare(`UPDATE resources SET status = 'valid' WHERE id = ? AND status = 'leased'`).run(order.resource_id)
+    insertedId = Number(inserted.lastInsertRowid)
+
+    if (order) {
+      db.prepare(`
+        UPDATE orders
+        SET verification_code = COALESCE(?, verification_code),
+            status = CASE WHEN ? IS NOT NULL THEN 'completed' ELSE status END,
+            completed_at = CASE WHEN ? IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE completed_at END
+        WHERE id = ? AND status = 'active'
+      `).run(extractedCode, extractedCode, extractedCode, order.id)
+
+      if (extractedCode && order.resource_id != null) {
+        db.prepare(`UPDATE resources SET status = 'valid' WHERE id = ? AND status = 'leased'`).run(order.resource_id)
+      }
     }
-  }
+  })
 
-  const msgRow = db.query('SELECT * FROM messages WHERE id = ?').get(Number(inserted.lastInsertRowid)) as Record<string, unknown>
+  tx()
+
+  const msgRow = db.query('SELECT * FROM messages WHERE id = ?').get(insertedId) as Record<string, unknown>
   return {
     message: mapMessage(msgRow),
-    matchedOrderNo: order?.order_no ?? null,
+    matchedOrderNo,
     extractedCode,
   }
 }
@@ -672,8 +754,8 @@ export function importResourcesFromText(userId: number, rawText: string, type: R
   const items: ResourceDTO[] = []
 
   const insertStmt = db.prepare(`
-    INSERT OR IGNORE INTO resources (user_id, type, email, suffix, credential_meta, status, last_checked_at)
-    VALUES (?, ?, ?, ?, ?, 'pending', NULL)
+    INSERT OR IGNORE INTO resources (user_id, type, email, suffix, credential_meta, credential_encrypted, is_public, status, last_checked_at)
+    VALUES (?, ?, ?, ?, ?, ?, 0, 'pending', NULL)
   `)
 
   const tx = db.transaction(() => {
@@ -685,8 +767,10 @@ export function importResourcesFromText(userId: number, rawText: string, type: R
         continue
       }
       const suffix = email.split('@')[1] ?? 'outlook.com'
-      const meta = parts.length > 1 ? `credential-fields:${parts.length - 1}` : 'imported-txt'
-      const res = insertStmt.run(userId, type, email, suffix, meta)
+      const secretParts = parts.slice(1)
+      const meta = secretParts.length > 0 ? `credential-fields:${secretParts.length}` : 'imported-txt'
+      const encrypted = secretParts.length > 0 ? encryptSecret(secretParts.join('----')) : null
+      const res = insertStmt.run(userId, type, email, suffix, meta, encrypted)
       if (res.changes > 0) {
         imported += 1
         const row = db.query('SELECT * FROM resources WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
@@ -701,14 +785,33 @@ export function importResourcesFromText(userId: number, rawText: string, type: R
   return { imported, skipped, items }
 }
 
-export function validateResource(userId: number, resourceId: number): ResourceDTO {
+export async function validateResource(
+  userId: number,
+  resourceId: number,
+  options?: { mxLookup?: (domain: string) => Promise<MxCheckResult> },
+): Promise<{ resource: ResourceDTO; check: { syntaxValid: boolean; mxValid: boolean; mxRecords: Array<{ exchange: string; priority: number }>; error?: string } }> {
   const db = getDb()
   const existing = db.query('SELECT * FROM resources WHERE id = ? AND user_id = ?').get(resourceId, userId) as Record<string, unknown> | null
   if (!existing) throw new AppError('Resource not found.', 404, 'NOT_FOUND')
 
   const email = String(existing.email)
-  const isSyntacticallyValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-  const nextStatus: ResourceStatus = existing.status === 'leased' ? 'leased' : isSyntacticallyValid ? 'valid' : 'invalid'
+  const syntaxValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  const domain = email.split('@')[1] ?? ''
+  const mxChecker = options?.mxLookup ?? lookupMxRecords
+  const mx = syntaxValid ? await mxChecker(domain) : { valid: false, records: [], error: 'Invalid email syntax.' }
+
+  let nextStatus: ResourceStatus
+  if (existing.status === 'leased') {
+    nextStatus = 'leased'
+  } else if (!syntaxValid) {
+    nextStatus = 'invalid'
+  } else if (mx.valid) {
+    nextStatus = 'valid'
+  } else if (mx.transient) {
+    nextStatus = 'pending'
+  } else {
+    nextStatus = 'invalid'
+  }
 
   db.prepare(`UPDATE resources SET status = ?, last_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND user_id = ?`).run(
     nextStatus,
@@ -717,7 +820,15 @@ export function validateResource(userId: number, resourceId: number): ResourceDT
   )
 
   const updated = db.query('SELECT * FROM resources WHERE id = ?').get(resourceId) as Record<string, unknown>
-  return mapResource(updated)
+  return {
+    resource: mapResource(updated),
+    check: {
+      syntaxValid,
+      mxValid: mx.valid,
+      mxRecords: mx.records,
+      error: mx.error,
+    },
+  }
 }
 
 export function deleteResource(userId: number, resourceId: number): void {
@@ -729,16 +840,7 @@ export function deleteResource(userId: number, resourceId: number): void {
 export function listDomains(userId: number): DomainDTO[] {
   const db = getDb()
   const rows = db.query('SELECT * FROM domains WHERE user_id = ? ORDER BY id DESC').all(userId) as Array<Record<string, unknown>>
-  return rows.map((r) => ({
-    id: Number(r.id),
-    userId: Number(r.user_id),
-    domain: String(r.domain),
-    catchAll: Boolean(r.catch_all),
-    verified: Boolean(r.verified),
-    dnsTarget: String(r.dns_target),
-    mailboxCount: Number(r.mailbox_count),
-    createdAt: String(r.created_at),
-  }))
+  return rows.map(mapDomain)
 }
 
 export function createDomain(userId: number, domain: string, catchAll = true): DomainDTO {
@@ -750,56 +852,80 @@ export function createDomain(userId: number, domain: string, catchAll = true): D
   const existing = db.query('SELECT id FROM domains WHERE domain = ?').get(clean)
   if (existing) throw new AppError('That domain is already registered.', 409, 'DOMAIN_EXISTS')
 
+  const target = process.env.INBOUND_MX_TARGET || 'mx.remail-local.dev'
   const res = db
     .prepare('INSERT INTO domains (user_id, domain, catch_all, verified, dns_target, mailbox_count) VALUES (?, ?, ?, 0, ?, 0)')
-    .run(userId, clean, catchAll ? 1 : 0, 'mx.remail-local.dev')
+    .run(userId, clean, catchAll ? 1 : 0, target)
 
   const row = db.query('SELECT * FROM domains WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
-  return {
-    id: Number(row.id),
-    userId: Number(row.user_id),
-    domain: String(row.domain),
-    catchAll: Boolean(row.catch_all),
-    verified: Boolean(row.verified),
-    dnsTarget: String(row.dns_target),
-    mailboxCount: Number(row.mailbox_count),
-    createdAt: String(row.created_at),
-  }
+  return mapDomain(row)
+}
+
+export async function verifyDomain(
+  userId: number,
+  domainId: number,
+  options?: { mxVerify?: (domain: string, expectedTarget: string) => Promise<DomainVerifyResult> },
+): Promise<{ domain: DomainDTO; check: DomainVerifyResult }> {
+  const db = getDb()
+  const existing = db.query('SELECT * FROM domains WHERE id = ? AND user_id = ?').get(domainId, userId) as Record<string, unknown> | null
+  if (!existing) throw new AppError('Domain not found.', 404, 'NOT_FOUND')
+
+  const verifier = options?.mxVerify ?? verifyDomainMx
+  const check = await verifier(String(existing.domain), String(existing.dns_target))
+
+  db.prepare(`
+    UPDATE domains
+    SET verified = ?, last_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_error = ?
+    WHERE id = ? AND user_id = ?
+  `).run(check.verified ? 1 : 0, check.error ?? null, domainId, userId)
+
+  const updated = db.query('SELECT * FROM domains WHERE id = ?').get(domainId) as Record<string, unknown>
+  return { domain: mapDomain(updated), check }
 }
 
 export function listMailServers(userId: number): MailServerDTO[] {
   const db = getDb()
   const rows = db.query('SELECT * FROM mail_servers WHERE user_id = ? ORDER BY id DESC').all(userId) as Array<Record<string, unknown>>
-  return rows.map((r) => ({
-    id: Number(r.id),
-    userId: Number(r.user_id),
-    name: String(r.name),
-    host: String(r.host),
-    port: Number(r.port),
-    protocol: String(r.protocol),
-    username: String(r.username),
-    status: String(r.status),
-    createdAt: String(r.created_at),
-  }))
+  return rows.map(mapMailServer)
 }
 
-export function createMailServer(userId: number, input: { name: string; host: string; port: number; protocol: string; username: string }): MailServerDTO {
+export function createMailServer(
+  userId: number,
+  input: { name: string; host: string; port: number; protocol: string; username: string; secret?: string },
+): MailServerDTO {
   const db = getDb()
+  const encrypted = input.secret?.trim() ? encryptSecret(input.secret.trim()) : null
   const res = db
-    .prepare('INSERT INTO mail_servers (user_id, name, host, port, protocol, username, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, input.name.trim(), input.host.trim(), input.port, input.protocol, input.username.trim(), 'healthy')
+    .prepare('INSERT INTO mail_servers (user_id, name, host, port, protocol, username, secret_encrypted, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(userId, input.name.trim(), input.host.trim(), input.port, input.protocol, input.username.trim(), encrypted, 'pending')
   const row = db.query('SELECT * FROM mail_servers WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
-  return {
-    id: Number(row.id),
-    userId: Number(row.user_id),
-    name: String(row.name),
-    host: String(row.host),
-    port: Number(row.port),
-    protocol: String(row.protocol),
-    username: String(row.username),
-    status: String(row.status),
-    createdAt: String(row.created_at),
-  }
+  return mapMailServer(row)
+}
+
+export async function testMailServer(
+  userId: number,
+  serverId: number,
+  options?: { tester?: (server: { host: string; port: number; protocol: string }) => Promise<ServerConnectivityResult> },
+): Promise<{ server: MailServerDTO; check: ServerConnectivityResult }> {
+  const db = getDb()
+  const existing = db.query('SELECT * FROM mail_servers WHERE id = ? AND user_id = ?').get(serverId, userId) as Record<string, unknown> | null
+  if (!existing) throw new AppError('Mail server not found.', 404, 'NOT_FOUND')
+
+  const tester = options?.tester ?? testMailServerConnectivity
+  const check = await tester({
+    host: String(existing.host),
+    port: Number(existing.port),
+    protocol: String(existing.protocol),
+  })
+
+  db.prepare(`
+    UPDATE mail_servers
+    SET status = ?, last_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    WHERE id = ? AND user_id = ?
+  `).run(check.healthy ? 'healthy' : 'unreachable', serverId, userId)
+
+  const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
+  return { server: mapMailServer(updated), check }
 }
 
 // ─── Wallet, Cards & Announcements ────────────────────────────────────────────
@@ -882,6 +1008,13 @@ export function getDashboardSummary(userId: number): DashboardSummaryDTO {
   const totalResources = (db.query(`SELECT COUNT(*) as c FROM resources WHERE user_id = ?`).get(userId) as { c: number }).c
   const validResources = (db.query(`SELECT COUNT(*) as c FROM resources WHERE user_id = ? AND status = 'valid'`).get(userId) as { c: number }).c
   const activeApiKeys = (db.query(`SELECT COUNT(*) as c FROM api_keys WHERE user_id = ? AND is_active = 1`).get(userId) as { c: number }).c
+  const latencyRow = db
+    .query(`
+      SELECT AVG(MAX(0, (julianday(completed_at) - julianday(created_at)) * 86400.0)) as avg_sec
+      FROM orders
+      WHERE user_id = ? AND status = 'completed' AND completed_at IS NOT NULL
+    `)
+    .get(userId) as { avg_sec: number | null }
 
   return {
     user,
@@ -891,7 +1024,7 @@ export function getDashboardSummary(userId: number): DashboardSummaryDTO {
       completedOrders: Number(completedOrders),
       totalResources: Number(totalResources),
       validResources: Number(validResources),
-      avgLatencySec: 13,
+      avgLatencySec: latencyRow.avg_sec != null ? Math.round(latencyRow.avg_sec) : 0,
       activeApiKeys: Number(activeApiKeys),
     },
     recentOrders: listOrders(userId).slice(0, 8),

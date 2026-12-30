@@ -1,0 +1,199 @@
+import { z } from 'zod'
+
+export interface NormalizedInboundEmail {
+  provider: 'generic' | 'resend' | 'mailgun' | 'cloudflare_mime'
+  toAddress: string
+  fromAddress: string
+  subject: string
+  bodyText: string
+  bodyHtml: string | null
+  orderNo: string | null
+}
+
+const genericSchema = z.object({
+  to: z.string().email(),
+  from: z.string().min(1),
+  subject: z.string().default(''),
+  text: z.string().default(''),
+  html: z.string().nullable().optional(),
+  orderNo: z.string().nullable().optional(),
+})
+
+const resendSchema = z.object({
+  type: z.literal('email.received').optional(),
+  data: z.object({
+    to: z.union([z.string().email(), z.array(z.string().email()).min(1)]),
+    from: z.string().min(1),
+    subject: z.string().default(''),
+    text: z.string().optional(),
+    html: z.string().nullable().optional(),
+  }),
+})
+
+const mailgunSchema = z.object({
+  recipient: z.string().email(),
+  sender: z.string().min(1),
+  subject: z.string().default(''),
+  'body-plain': z.string().default(''),
+  'body-html': z.string().nullable().optional(),
+})
+
+const rawMimeSchema = z.object({
+  raw: z.string().min(1),
+  to: z.string().email().optional(),
+  from: z.string().min(1).optional(),
+  orderNo: z.string().nullable().optional(),
+})
+
+function extractEmailAddress(headerValue: string): string {
+  const angleMatch = headerValue.match(/<([^<>@\s]+@[^<>@\s]+)>/)
+  if (angleMatch?.[1]) return angleMatch[1].trim().toLowerCase()
+  const bareMatch = headerValue.match(/[^\s,<>]+@[^\s,<>]+/)
+  return bareMatch ? bareMatch[0].trim().toLowerCase() : headerValue.trim().toLowerCase()
+}
+
+export function parseRawMimeEmail(raw: string): {
+  toAddress: string
+  fromAddress: string
+  subject: string
+  bodyText: string
+  bodyHtml: string | null
+} {
+  const normalized = raw.replace(/\r\n/g, '\n')
+  const splitIdx = normalized.indexOf('\n\n')
+  const headerBlock = splitIdx === -1 ? normalized : normalized.slice(0, splitIdx)
+  const bodyBlock = splitIdx === -1 ? '' : normalized.slice(splitIdx + 2)
+
+  // Unfold RFC 5322 folded headers
+  const unfolded = headerBlock.replace(/\n[ \t]+/g, ' ')
+  const headers = new Map<string, string>()
+  for (const line of unfolded.split('\n')) {
+    const colon = line.indexOf(':')
+    if (colon === -1) continue
+    const key = line.slice(0, colon).trim().toLowerCase()
+    const val = line.slice(colon + 1).trim()
+    if (!headers.has(key)) headers.set(key, val)
+  }
+
+  let bodyText = bodyBlock.trim()
+  let bodyHtml: string | null = null
+
+  const contentType = headers.get('content-type') ?? ''
+  const boundaryMatch = contentType.match(/boundary="?([^";]+)"?/i)
+  if (boundaryMatch?.[1]) {
+    const boundary = `--${boundaryMatch[1]}`
+    const parts = bodyBlock.split(boundary).slice(1)
+    let foundPlain = ''
+    for (const part of parts) {
+      if (part.trimStart().startsWith('--')) break
+      const pSplit = part.indexOf('\n\n')
+      if (pSplit === -1) continue
+      const pHeaders = part.slice(0, pSplit).toLowerCase()
+      const pBody = part.slice(pSplit + 2).trim()
+      if (pHeaders.includes('text/plain') && !foundPlain) {
+        foundPlain = pBody
+      } else if (pHeaders.includes('text/html') && !bodyHtml) {
+        bodyHtml = pBody
+      }
+    }
+    if (foundPlain) {
+      bodyText = foundPlain
+    } else if (bodyHtml) {
+      bodyText = bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    }
+  } else if (contentType.toLowerCase().includes('text/html')) {
+    bodyHtml = bodyBlock.trim()
+    bodyText = bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  }
+
+  return {
+    toAddress: extractEmailAddress(headers.get('to') ?? ''),
+    fromAddress: headers.get('from') ?? '',
+    subject: headers.get('subject') ?? '',
+    bodyText,
+    bodyHtml,
+  }
+}
+
+export function parseInboundWebhookPayload(payload: unknown): NormalizedInboundEmail {
+  if (payload && typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>
+
+    // Resend webhook format
+    if ('data' in obj && obj.data && typeof obj.data === 'object') {
+      const parsed = resendSchema.parse(obj)
+      const to = Array.isArray(parsed.data.to) ? parsed.data.to[0] : parsed.data.to
+      return {
+        provider: 'resend',
+        toAddress: extractEmailAddress(to),
+        fromAddress: parsed.data.from,
+        subject: parsed.data.subject,
+        bodyText: parsed.data.text ?? (parsed.data.html ? parsed.data.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : ''),
+        bodyHtml: parsed.data.html ?? null,
+        orderNo: null,
+      }
+    }
+
+    // Mailgun webhook format
+    if ('recipient' in obj && 'sender' in obj) {
+      const parsed = mailgunSchema.parse(obj)
+      return {
+        provider: 'mailgun',
+        toAddress: extractEmailAddress(parsed.recipient),
+        fromAddress: parsed.sender,
+        subject: parsed.subject,
+        bodyText: parsed['body-plain'],
+        bodyHtml: parsed['body-html'] ?? null,
+        orderNo: null,
+      }
+    }
+
+    // Cloudflare Email Routing / raw RFC 5322 MIME payload
+    if ('raw' in obj && typeof obj.raw === 'string') {
+      const parsed = rawMimeSchema.parse(obj)
+      const mime = parseRawMimeEmail(parsed.raw)
+      const toAddress = parsed.to ? extractEmailAddress(parsed.to) : mime.toAddress
+      const fromAddress = parsed.from ?? mime.fromAddress
+      if (!toAddress || !toAddress.includes('@')) {
+        throw new z.ZodError([{ code: 'custom', path: ['to'], message: 'Missing valid recipient address in raw MIME message.' }])
+      }
+      if (!fromAddress) {
+        throw new z.ZodError([{ code: 'custom', path: ['from'], message: 'Missing sender address in raw MIME message.' }])
+      }
+      return {
+        provider: 'cloudflare_mime',
+        toAddress,
+        fromAddress,
+        subject: mime.subject,
+        bodyText: mime.bodyText,
+        bodyHtml: mime.bodyHtml,
+        orderNo: parsed.orderNo ?? null,
+      }
+    }
+  }
+
+  // Generic ReMail payload
+  const parsed = genericSchema.parse(payload)
+  return {
+    provider: 'generic',
+    toAddress: extractEmailAddress(parsed.to),
+    fromAddress: parsed.from,
+    subject: parsed.subject,
+    bodyText: parsed.text,
+    bodyHtml: parsed.html ?? null,
+    orderNo: parsed.orderNo ?? null,
+  }
+}
+
+export async function readInboundRequestBody(request: Request): Promise<unknown> {
+  const contentType = request.headers.get('content-type')?.toLowerCase() ?? ''
+  if (contentType.includes('application/x-www-form-urlencoded') || contentType.includes('multipart/form-data')) {
+    const form = await request.formData()
+    const obj: Record<string, string> = {}
+    for (const [k, v] of form.entries()) {
+      if (typeof v === 'string') obj[k] = v
+    }
+    return obj
+  }
+  return request.json()
+}

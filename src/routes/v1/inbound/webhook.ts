@@ -1,16 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { z } from 'zod'
 import { jsonError, jsonOk } from '#/server/auth'
+import { constantTimeEqual } from '#/server/crypto'
+import { parseInboundWebhookPayload, readInboundRequestBody } from '#/server/inbound-adapters'
 import { AppError, ingestInboundEmail } from '#/server/services'
-
-const inboundSchema = z.object({
-  to: z.string().email(),
-  from: z.string().min(1),
-  subject: z.string().default(''),
-  text: z.string().default(''),
-  html: z.string().nullable().optional(),
-  orderNo: z.string().nullable().optional(),
-})
 
 export const Route = createFileRoute('/v1/inbound/webhook')({
   server: {
@@ -19,21 +11,25 @@ export const Route = createFileRoute('/v1/inbound/webhook')({
         try {
           const configuredSecret = process.env.INBOUND_WEBHOOK_SECRET
           if (configuredSecret) {
-            const provided = request.headers.get('x-webhook-secret')
-            if (provided !== configuredSecret) {
+            const provided = request.headers.get('x-webhook-secret') ?? ''
+            if (!provided || !constantTimeEqual(provided, configuredSecret)) {
               throw new AppError('Invalid webhook secret.', 401, 'INVALID_WEBHOOK_SECRET')
             }
+          } else if (process.env.NODE_ENV === 'production') {
+            throw new AppError('INBOUND_WEBHOOK_SECRET must be configured in production.', 503, 'WEBHOOK_NOT_CONFIGURED')
           }
-          const body = inboundSchema.parse(await request.json())
+
+          const rawBody = await readInboundRequestBody(request)
+          const email = parseInboundWebhookPayload(rawBody)
           const result = ingestInboundEmail({
-            toAddress: body.to,
-            fromAddress: body.from,
-            subject: body.subject,
-            bodyText: body.text,
-            bodyHtml: body.html,
-            orderNo: body.orderNo,
+            toAddress: email.toAddress,
+            fromAddress: email.fromAddress,
+            subject: email.subject,
+            bodyText: email.bodyText,
+            bodyHtml: email.bodyHtml,
+            orderNo: email.orderNo,
           })
-          return jsonOk(result, 201)
+          return jsonOk({ provider: email.provider, ...result }, 201)
         } catch (err) {
           return jsonError(err)
         }

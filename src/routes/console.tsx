@@ -38,7 +38,9 @@ import {
   refundOrderFn,
   revokeApiKeyFn,
   simulateInboundMailFn,
+  testMailServerFn,
   validateResourceFn,
+  verifyDomainFn,
 } from '#/server/functions'
 import type { OrderDTO, ResourceType } from '#/shared/types'
 
@@ -91,6 +93,7 @@ function ConsolePage() {
   const [srvPort, setSrvPort] = useState('993')
   const [srvProtocol, setSrvProtocol] = useState<'imap' | 'pop3' | 'webhook' | 'inbound_smtp'>('imap')
   const [srvUser, setSrvUser] = useState('')
+  const [srvSecret, setSrvSecret] = useState('')
 
   // API key form
   const [newKeyName, setNewKeyName] = useState('')
@@ -230,12 +233,26 @@ function ConsolePage() {
   const handleCreateDomain = async (e: React.FormEvent) => {
     e.preventDefault()
     try {
-      await createDomainFn({ data: { domain: domainInput, catchAll: true } })
+      const created = await createDomainFn({ data: { domain: domainInput, catchAll: true } })
       setDomainInput('')
       await queryClient.invalidateQueries({ queryKey: ['domains'] })
-      notify('success', 'Domain added. Point its MX record to mx.remail-local.dev.')
+      notify('success', `Domain added. Point its MX record to ${created.dnsTarget}.`)
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Failed to add domain')
+    }
+  }
+
+  const handleVerifyDomain = async (domainId: number, domainName: string) => {
+    try {
+      const res = await verifyDomainFn({ data: { domainId } })
+      await queryClient.invalidateQueries({ queryKey: ['domains'] })
+      if (res.check.verified) {
+        notify('success', `MX verified for ${domainName}`)
+      } else {
+        notify('error', res.check.error || `MX not verified for ${domainName}`)
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Verification failed')
     }
   }
 
@@ -249,15 +266,31 @@ function ConsolePage() {
           port: Number(srvPort) || 993,
           protocol: srvProtocol,
           username: srvUser,
+          secret: srvSecret || undefined,
         },
       })
       setSrvName('')
       setSrvHost('')
       setSrvUser('')
+      setSrvSecret('')
       await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
       notify('success', 'Mail server added.')
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Failed to add server')
+    }
+  }
+
+  const handleTestServer = async (serverId: number, serverName: string) => {
+    try {
+      const res = await testMailServerFn({ data: { serverId } })
+      await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
+      if (res.check.healthy) {
+        notify('success', `${serverName} reachable (${res.check.latencyMs}ms)`)
+      } else {
+        notify('error', res.check.error || `${serverName} unreachable`)
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Connectivity test failed')
     }
   }
 
@@ -622,10 +655,14 @@ function ConsolePage() {
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={async () => {
-                                await validateResourceFn({ data: { resourceId: r.id } })
+                                const res = await validateResourceFn({ data: { resourceId: r.id } })
                                 await queryClient.invalidateQueries({ queryKey: ['resources'] })
                                 await queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-                                notify('success', `Validated ${r.email}`)
+                                if (res.check.mxValid) {
+                                  notify('success', `Validated ${r.email} (MX OK)`)
+                                } else {
+                                  notify('error', `${r.email}: ${res.check.error || 'MX check failed'} (${res.resource.status})`)
+                                }
                               }}
                             >
                               Validate
@@ -670,15 +707,29 @@ function ConsolePage() {
                   <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {domains.map((d) => (
                       <div key={d.id} className="card" style={{ padding: 12 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <span className="mono" style={{ fontWeight: 600 }}>{d.domain}</span>
-                          <span className={`badge ${d.verified ? 'badge-success' : 'badge-warning'}`}>
-                            {d.verified ? 'verified' : 'pending DNS'}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className={`badge ${d.verified ? 'badge-success' : 'badge-warning'}`}>
+                              {d.verified ? 'verified' : 'pending DNS'}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleVerifyDomain(d.id, d.domain)}
+                            >
+                              Verify MX
+                            </button>
+                          </div>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                           MX target: <code className="mono">{d.dnsTarget}</code> · Catch-all: {d.catchAll ? 'on' : 'off'}
                         </div>
+                        {d.lastError && !d.verified && (
+                          <div style={{ fontSize: 11.5, color: 'var(--danger, #e11d48)', marginTop: 4 }}>
+                            {d.lastError}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -701,17 +752,34 @@ function ConsolePage() {
                       </select>
                       <input className="input" placeholder="Username" value={srvUser} onChange={(e) => setSrvUser(e.target.value)} required />
                     </div>
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder="Password / API token (optional, encrypted at rest)"
+                      value={srvSecret}
+                      onChange={(e) => setSrvSecret(e.target.value)}
+                    />
                     <button type="submit" className="btn btn-primary btn-sm">Add mail server</button>
                   </form>
                   <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {servers.map((s) => (
                       <div key={s.id} className="card" style={{ padding: 12 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                           <strong>{s.name}</strong>
-                          <span className="badge badge-success">{s.protocol}</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
+                            <span className="badge badge-neutral">{s.protocol}</span>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleTestServer(s.id, s.name)}
+                            >
+                              Test
+                            </button>
+                          </div>
                         </div>
                         <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          {s.host}:{s.port} ({s.username})
+                          {s.host}:{s.port} ({s.username}){s.hasSecret ? ' · secret stored' : ''}
                         </div>
                       </div>
                     ))}

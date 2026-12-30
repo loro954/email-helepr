@@ -7,7 +7,7 @@ export const Route = createFileRoute('/v1/open/resources/')({
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'resources:read' })
           const type = new URL(request.url).searchParams.get('type') ?? undefined
           return jsonOk({ items: listResources(user.id, type) })
         } catch (err) {

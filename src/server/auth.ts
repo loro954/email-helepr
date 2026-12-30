@@ -26,13 +26,61 @@ export function buildClearSessionCookie(): string {
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
 }
 
-export function authenticateRequest(request: Request): { user: PublicUser; apiKey: ApiKeyDTO | null } {
+const RATE_WINDOW_MS = 60_000
+const rateBuckets = new Map<number, number[]>()
+
+export function resetRateLimits(): void {
+  rateBuckets.clear()
+}
+
+export function hasScope(scopesCsv: string, requiredScope: string): boolean {
+  const scopes = new Set(
+    scopesCsv
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  )
+  if (scopes.has('*') || scopes.has(requiredScope)) return true
+  if (requiredScope.endsWith(':read')) {
+    const resource = requiredScope.slice(0, -5)
+    if (scopes.has(`${resource}:write`)) return true
+  }
+  return false
+}
+
+function enforceRateLimit(apiKey: ApiKeyDTO): void {
+  const limit = Math.max(1, apiKey.rateLimitPerMin || 120)
+  const now = Date.now()
+  const cutoff = now - RATE_WINDOW_MS
+  const existing = (rateBuckets.get(apiKey.id) ?? []).filter((ts) => ts > cutoff)
+  if (existing.length >= limit) {
+    throw new AppError(`Rate limit exceeded (${limit} requests/min).`, 429, 'RATE_LIMITED')
+  }
+  existing.push(now)
+  rateBuckets.set(apiKey.id, existing)
+}
+
+export function requireScope(apiKey: ApiKeyDTO | null, requiredScope: string): void {
+  if (!apiKey) return
+  if (!hasScope(apiKey.scopes, requiredScope)) {
+    throw new AppError(`API key is missing required scope: ${requiredScope}.`, 403, 'INSUFFICIENT_SCOPE')
+  }
+}
+
+export function authenticateRequest(
+  request: Request,
+  options?: { scope?: string },
+): { user: PublicUser; apiKey: ApiKeyDTO | null } {
   const authHeader = request.headers.get('authorization')
   if (authHeader?.toLowerCase().startsWith('bearer ')) {
     const rawKey = authHeader.slice(7).trim()
     const match = getUserByApiKey(rawKey)
     if (!match) {
       throw new AppError('Invalid or revoked API key.', 401, 'INVALID_API_KEY')
+    }
+    enforceRateLimit(match.apiKey)
+    if (options?.scope) {
+      requireScope(match.apiKey, options.scope)
     }
     return { user: match.user, apiKey: match.apiKey }
   }

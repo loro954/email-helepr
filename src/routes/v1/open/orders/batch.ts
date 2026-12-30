@@ -20,7 +20,7 @@ export const Route = createFileRoute('/v1/open/orders/batch')({
     handlers: {
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'orders:write' })
           const body = batchSchema.parse(await request.json())
           const results = body.items.map((item) => {
             try {

@@ -13,7 +13,7 @@ export const Route = createFileRoute('/v1/open/orders/')({
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'orders:read' })
           const status = new URL(request.url).searchParams.get('status') ?? undefined
           return jsonOk({ items: listOrders(user.id, status) })
         } catch (err) {
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/v1/open/orders/')({
       },
       POST: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'orders:write' })
           const url = new URL(request.url)
           const serviceMode = url.searchParams.get('serviceMode') === 'mail' ? 'mail' : 'code'
           const supplyParam = url.searchParams.get('supply')

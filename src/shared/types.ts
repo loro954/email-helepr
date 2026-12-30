@@ -79,6 +79,8 @@ export interface ResourceDTO {
   email: string
   suffix: string
   status: ResourceStatus
+  isPublic: boolean
+  hasCredentials: boolean
   lastCheckedAt: string | null
   createdAt: string
 }
@@ -91,6 +93,8 @@ export interface DomainDTO {
   verified: boolean
   dnsTarget: string
   mailboxCount: number
+  lastCheckedAt: string | null
+  lastError: string | null
   createdAt: string
 }
 
@@ -103,6 +107,8 @@ export interface MailServerDTO {
   protocol: string
   username: string
   status: string
+  hasSecret: boolean
+  lastCheckedAt: string | null
   createdAt: string
 }
 

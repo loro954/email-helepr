@@ -7,7 +7,7 @@ export const Route = createFileRoute('/v1/open/wallet/transactions')({
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'wallet:read' })
           return jsonOk({ items: listWalletTransactions(user.id) })
         } catch (err) {
           return jsonError(err)

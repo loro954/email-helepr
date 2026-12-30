@@ -7,7 +7,7 @@ export const Route = createFileRoute('/v1/pickup/')({
     handlers: {
       GET: async ({ request }) => {
         try {
-          const { user } = authenticateRequest(request)
+          const { user } = authenticateRequest(request, { scope: 'pickup:read' })
           const url = new URL(request.url)
           const orderNo = url.searchParams.get('orderNo') ?? undefined
           const email = url.searchParams.get('email') ?? undefined
