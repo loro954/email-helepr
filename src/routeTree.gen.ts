@@ -18,9 +18,20 @@ import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as V1HealthRouteImport } from './routes/v1/health'
 import { Route as V1OpenapiDotjsonRouteImport } from './routes/v1/openapi[.]json'
+import { Route as V1AdminOverviewRouteImport } from './routes/v1/admin/overview'
 import { Route as V1InboundWebhookRouteImport } from './routes/v1/inbound/webhook'
 import { Route as V1PickupIndexRouteImport } from './routes/v1/pickup/index'
 import { Route as V1PickupBatchRouteImport } from './routes/v1/pickup/batch'
+import { Route as V1AdminAnnouncementsIndexRouteImport } from './routes/v1/admin/announcements/index'
+import { Route as V1AdminAnnouncementsAnnouncementIdRouteImport } from './routes/v1/admin/announcements/$announcementId'
+import { Route as V1AdminCardsIndexRouteImport } from './routes/v1/admin/cards/index'
+import { Route as V1AdminProjectsIndexRouteImport } from './routes/v1/admin/projects/index'
+import { Route as V1AdminProjectsProjectIdRouteImport } from './routes/v1/admin/projects/$projectId'
+import { Route as V1AdminResourcesIndexRouteImport } from './routes/v1/admin/resources/index'
+import { Route as V1AdminResourcesResourceIdRouteImport } from './routes/v1/admin/resources/$resourceId'
+import { Route as V1AdminResourcesImportsRouteImport } from './routes/v1/admin/resources/imports'
+import { Route as V1AdminUsersIndexRouteImport } from './routes/v1/admin/users/index'
+import { Route as V1AdminUsersUserIdRouteImport } from './routes/v1/admin/users/$userId'
 import { Route as V1OpenApikeyProfileRouteImport } from './routes/v1/open/apikey/profile'
 import { Route as V1OpenCardsRedeemRouteImport } from './routes/v1/open/cards/redeem'
 import { Route as V1OpenDomainsIndexRouteImport } from './routes/v1/open/domains/index'
@@ -38,6 +49,8 @@ import { Route as V1PickupMessagesMessageIdRouteImport } from './routes/v1/picku
 import { Route as V1OpenDomainsDomainIdVerifyRouteImport } from './routes/v1/open/domains/$domainId/verify'
 import { Route as V1OpenResourcesResourceIdIndexRouteImport } from './routes/v1/open/resources/$resourceId/index'
 import { Route as V1OpenResourcesResourceIdValidateRouteImport } from './routes/v1/open/resources/$resourceId/validate'
+import { Route as V1OpenServersServerIdIndexRouteImport } from './routes/v1/open/servers/$serverId/index'
+import { Route as V1OpenServersServerIdPollRouteImport } from './routes/v1/open/servers/$serverId/poll'
 import { Route as V1OpenServersServerIdTestRouteImport } from './routes/v1/open/servers/$serverId/test'
 
 const IndexRoute = IndexRouteImport.update({
@@ -85,6 +98,11 @@ const V1OpenapiDotjsonRoute = V1OpenapiDotjsonRouteImport.update({
   path: '/v1/openapi.json',
   getParentRoute: () => rootRouteImport,
 } as any)
+const V1AdminOverviewRoute = V1AdminOverviewRouteImport.update({
+  id: '/v1/admin/overview',
+  path: '/v1/admin/overview',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const V1InboundWebhookRoute = V1InboundWebhookRouteImport.update({
   id: '/v1/inbound/webhook',
   path: '/v1/inbound/webhook',
@@ -98,6 +116,60 @@ const V1PickupIndexRoute = V1PickupIndexRouteImport.update({
 const V1PickupBatchRoute = V1PickupBatchRouteImport.update({
   id: '/v1/pickup/batch',
   path: '/v1/pickup/batch',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminAnnouncementsIndexRoute =
+  V1AdminAnnouncementsIndexRouteImport.update({
+    id: '/v1/admin/announcements/',
+    path: '/v1/admin/announcements/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1AdminAnnouncementsAnnouncementIdRoute =
+  V1AdminAnnouncementsAnnouncementIdRouteImport.update({
+    id: '/v1/admin/announcements/$announcementId',
+    path: '/v1/admin/announcements/$announcementId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1AdminCardsIndexRoute = V1AdminCardsIndexRouteImport.update({
+  id: '/v1/admin/cards/',
+  path: '/v1/admin/cards/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminProjectsIndexRoute = V1AdminProjectsIndexRouteImport.update({
+  id: '/v1/admin/projects/',
+  path: '/v1/admin/projects/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminProjectsProjectIdRoute =
+  V1AdminProjectsProjectIdRouteImport.update({
+    id: '/v1/admin/projects/$projectId',
+    path: '/v1/admin/projects/$projectId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1AdminResourcesIndexRoute = V1AdminResourcesIndexRouteImport.update({
+  id: '/v1/admin/resources/',
+  path: '/v1/admin/resources/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminResourcesResourceIdRoute =
+  V1AdminResourcesResourceIdRouteImport.update({
+    id: '/v1/admin/resources/$resourceId',
+    path: '/v1/admin/resources/$resourceId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1AdminResourcesImportsRoute = V1AdminResourcesImportsRouteImport.update({
+  id: '/v1/admin/resources/imports',
+  path: '/v1/admin/resources/imports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminUsersIndexRoute = V1AdminUsersIndexRouteImport.update({
+  id: '/v1/admin/users/',
+  path: '/v1/admin/users/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const V1AdminUsersUserIdRoute = V1AdminUsersUserIdRouteImport.update({
+  id: '/v1/admin/users/$userId',
+  path: '/v1/admin/users/$userId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const V1OpenApikeyProfileRoute = V1OpenApikeyProfileRouteImport.update({
@@ -190,6 +262,18 @@ const V1OpenResourcesResourceIdValidateRoute =
     path: '/v1/open/resources/$resourceId/validate',
     getParentRoute: () => rootRouteImport,
   } as any)
+const V1OpenServersServerIdIndexRoute =
+  V1OpenServersServerIdIndexRouteImport.update({
+    id: '/v1/open/servers/$serverId/',
+    path: '/v1/open/servers/$serverId/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const V1OpenServersServerIdPollRoute =
+  V1OpenServersServerIdPollRouteImport.update({
+    id: '/v1/open/servers/$serverId/poll',
+    path: '/v1/open/servers/$serverId/poll',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const V1OpenServersServerIdTestRoute =
   V1OpenServersServerIdTestRouteImport.update({
     id: '/v1/open/servers/$serverId/test',
@@ -207,9 +291,15 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
+  '/v1/admin/overview': typeof V1AdminOverviewRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup/': typeof V1PickupIndexRoute
+  '/v1/admin/announcements/$announcementId': typeof V1AdminAnnouncementsAnnouncementIdRoute
+  '/v1/admin/projects/$projectId': typeof V1AdminProjectsProjectIdRoute
+  '/v1/admin/resources/$resourceId': typeof V1AdminResourcesResourceIdRoute
+  '/v1/admin/resources/imports': typeof V1AdminResourcesImportsRoute
+  '/v1/admin/users/$userId': typeof V1AdminUsersUserIdRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
   '/v1/open/cards/redeem': typeof V1OpenCardsRedeemRoute
   '/v1/open/orders/$orderNo': typeof V1OpenOrdersOrderNoRoute
@@ -218,6 +308,11 @@ export interface FileRoutesByFullPath {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/admin/announcements/': typeof V1AdminAnnouncementsIndexRoute
+  '/v1/admin/cards/': typeof V1AdminCardsIndexRoute
+  '/v1/admin/projects/': typeof V1AdminProjectsIndexRoute
+  '/v1/admin/resources/': typeof V1AdminResourcesIndexRoute
+  '/v1/admin/users/': typeof V1AdminUsersIndexRoute
   '/v1/open/domains/': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders/': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects/': typeof V1OpenProjectsIndexRoute
@@ -226,8 +321,10 @@ export interface FileRoutesByFullPath {
   '/v1/open/wallet/': typeof V1OpenWalletIndexRoute
   '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/poll': typeof V1OpenServersServerIdPollRoute
   '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId/': typeof V1OpenResourcesResourceIdIndexRoute
+  '/v1/open/servers/$serverId/': typeof V1OpenServersServerIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -239,9 +336,15 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
+  '/v1/admin/overview': typeof V1AdminOverviewRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup': typeof V1PickupIndexRoute
+  '/v1/admin/announcements/$announcementId': typeof V1AdminAnnouncementsAnnouncementIdRoute
+  '/v1/admin/projects/$projectId': typeof V1AdminProjectsProjectIdRoute
+  '/v1/admin/resources/$resourceId': typeof V1AdminResourcesResourceIdRoute
+  '/v1/admin/resources/imports': typeof V1AdminResourcesImportsRoute
+  '/v1/admin/users/$userId': typeof V1AdminUsersUserIdRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
   '/v1/open/cards/redeem': typeof V1OpenCardsRedeemRoute
   '/v1/open/orders/$orderNo': typeof V1OpenOrdersOrderNoRoute
@@ -250,6 +353,11 @@ export interface FileRoutesByTo {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/admin/announcements': typeof V1AdminAnnouncementsIndexRoute
+  '/v1/admin/cards': typeof V1AdminCardsIndexRoute
+  '/v1/admin/projects': typeof V1AdminProjectsIndexRoute
+  '/v1/admin/resources': typeof V1AdminResourcesIndexRoute
+  '/v1/admin/users': typeof V1AdminUsersIndexRoute
   '/v1/open/domains': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects': typeof V1OpenProjectsIndexRoute
@@ -258,8 +366,10 @@ export interface FileRoutesByTo {
   '/v1/open/wallet': typeof V1OpenWalletIndexRoute
   '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/poll': typeof V1OpenServersServerIdPollRoute
   '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId': typeof V1OpenResourcesResourceIdIndexRoute
+  '/v1/open/servers/$serverId': typeof V1OpenServersServerIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -272,9 +382,15 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/v1/health': typeof V1HealthRoute
   '/v1/openapi.json': typeof V1OpenapiDotjsonRoute
+  '/v1/admin/overview': typeof V1AdminOverviewRoute
   '/v1/inbound/webhook': typeof V1InboundWebhookRoute
   '/v1/pickup/batch': typeof V1PickupBatchRoute
   '/v1/pickup/': typeof V1PickupIndexRoute
+  '/v1/admin/announcements/$announcementId': typeof V1AdminAnnouncementsAnnouncementIdRoute
+  '/v1/admin/projects/$projectId': typeof V1AdminProjectsProjectIdRoute
+  '/v1/admin/resources/$resourceId': typeof V1AdminResourcesResourceIdRoute
+  '/v1/admin/resources/imports': typeof V1AdminResourcesImportsRoute
+  '/v1/admin/users/$userId': typeof V1AdminUsersUserIdRoute
   '/v1/open/apikey/profile': typeof V1OpenApikeyProfileRoute
   '/v1/open/cards/redeem': typeof V1OpenCardsRedeemRoute
   '/v1/open/orders/$orderNo': typeof V1OpenOrdersOrderNoRoute
@@ -283,6 +399,11 @@ export interface FileRoutesById {
   '/v1/open/resources/imports': typeof V1OpenResourcesImportsRoute
   '/v1/open/wallet/transactions': typeof V1OpenWalletTransactionsRoute
   '/v1/pickup/messages/$messageId': typeof V1PickupMessagesMessageIdRoute
+  '/v1/admin/announcements/': typeof V1AdminAnnouncementsIndexRoute
+  '/v1/admin/cards/': typeof V1AdminCardsIndexRoute
+  '/v1/admin/projects/': typeof V1AdminProjectsIndexRoute
+  '/v1/admin/resources/': typeof V1AdminResourcesIndexRoute
+  '/v1/admin/users/': typeof V1AdminUsersIndexRoute
   '/v1/open/domains/': typeof V1OpenDomainsIndexRoute
   '/v1/open/orders/': typeof V1OpenOrdersIndexRoute
   '/v1/open/projects/': typeof V1OpenProjectsIndexRoute
@@ -291,8 +412,10 @@ export interface FileRoutesById {
   '/v1/open/wallet/': typeof V1OpenWalletIndexRoute
   '/v1/open/domains/$domainId/verify': typeof V1OpenDomainsDomainIdVerifyRoute
   '/v1/open/resources/$resourceId/validate': typeof V1OpenResourcesResourceIdValidateRoute
+  '/v1/open/servers/$serverId/poll': typeof V1OpenServersServerIdPollRoute
   '/v1/open/servers/$serverId/test': typeof V1OpenServersServerIdTestRoute
   '/v1/open/resources/$resourceId/': typeof V1OpenResourcesResourceIdIndexRoute
+  '/v1/open/servers/$serverId/': typeof V1OpenServersServerIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -306,9 +429,15 @@ export interface FileRouteTypes {
     | '/register'
     | '/v1/health'
     | '/v1/openapi.json'
+    | '/v1/admin/overview'
     | '/v1/inbound/webhook'
     | '/v1/pickup/batch'
     | '/v1/pickup/'
+    | '/v1/admin/announcements/$announcementId'
+    | '/v1/admin/projects/$projectId'
+    | '/v1/admin/resources/$resourceId'
+    | '/v1/admin/resources/imports'
+    | '/v1/admin/users/$userId'
     | '/v1/open/apikey/profile'
     | '/v1/open/cards/redeem'
     | '/v1/open/orders/$orderNo'
@@ -317,6 +446,11 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/admin/announcements/'
+    | '/v1/admin/cards/'
+    | '/v1/admin/projects/'
+    | '/v1/admin/resources/'
+    | '/v1/admin/users/'
     | '/v1/open/domains/'
     | '/v1/open/orders/'
     | '/v1/open/projects/'
@@ -325,8 +459,10 @@ export interface FileRouteTypes {
     | '/v1/open/wallet/'
     | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/poll'
     | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId/'
+    | '/v1/open/servers/$serverId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -338,9 +474,15 @@ export interface FileRouteTypes {
     | '/register'
     | '/v1/health'
     | '/v1/openapi.json'
+    | '/v1/admin/overview'
     | '/v1/inbound/webhook'
     | '/v1/pickup/batch'
     | '/v1/pickup'
+    | '/v1/admin/announcements/$announcementId'
+    | '/v1/admin/projects/$projectId'
+    | '/v1/admin/resources/$resourceId'
+    | '/v1/admin/resources/imports'
+    | '/v1/admin/users/$userId'
     | '/v1/open/apikey/profile'
     | '/v1/open/cards/redeem'
     | '/v1/open/orders/$orderNo'
@@ -349,6 +491,11 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/admin/announcements'
+    | '/v1/admin/cards'
+    | '/v1/admin/projects'
+    | '/v1/admin/resources'
+    | '/v1/admin/users'
     | '/v1/open/domains'
     | '/v1/open/orders'
     | '/v1/open/projects'
@@ -357,8 +504,10 @@ export interface FileRouteTypes {
     | '/v1/open/wallet'
     | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/poll'
     | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId'
+    | '/v1/open/servers/$serverId'
   id:
     | '__root__'
     | '/'
@@ -370,9 +519,15 @@ export interface FileRouteTypes {
     | '/register'
     | '/v1/health'
     | '/v1/openapi.json'
+    | '/v1/admin/overview'
     | '/v1/inbound/webhook'
     | '/v1/pickup/batch'
     | '/v1/pickup/'
+    | '/v1/admin/announcements/$announcementId'
+    | '/v1/admin/projects/$projectId'
+    | '/v1/admin/resources/$resourceId'
+    | '/v1/admin/resources/imports'
+    | '/v1/admin/users/$userId'
     | '/v1/open/apikey/profile'
     | '/v1/open/cards/redeem'
     | '/v1/open/orders/$orderNo'
@@ -381,6 +536,11 @@ export interface FileRouteTypes {
     | '/v1/open/resources/imports'
     | '/v1/open/wallet/transactions'
     | '/v1/pickup/messages/$messageId'
+    | '/v1/admin/announcements/'
+    | '/v1/admin/cards/'
+    | '/v1/admin/projects/'
+    | '/v1/admin/resources/'
+    | '/v1/admin/users/'
     | '/v1/open/domains/'
     | '/v1/open/orders/'
     | '/v1/open/projects/'
@@ -389,8 +549,10 @@ export interface FileRouteTypes {
     | '/v1/open/wallet/'
     | '/v1/open/domains/$domainId/verify'
     | '/v1/open/resources/$resourceId/validate'
+    | '/v1/open/servers/$serverId/poll'
     | '/v1/open/servers/$serverId/test'
     | '/v1/open/resources/$resourceId/'
+    | '/v1/open/servers/$serverId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -403,9 +565,15 @@ export interface RootRouteChildren {
   RegisterRoute: typeof RegisterRoute
   V1HealthRoute: typeof V1HealthRoute
   V1OpenapiDotjsonRoute: typeof V1OpenapiDotjsonRoute
+  V1AdminOverviewRoute: typeof V1AdminOverviewRoute
   V1InboundWebhookRoute: typeof V1InboundWebhookRoute
   V1PickupBatchRoute: typeof V1PickupBatchRoute
   V1PickupIndexRoute: typeof V1PickupIndexRoute
+  V1AdminAnnouncementsAnnouncementIdRoute: typeof V1AdminAnnouncementsAnnouncementIdRoute
+  V1AdminProjectsProjectIdRoute: typeof V1AdminProjectsProjectIdRoute
+  V1AdminResourcesResourceIdRoute: typeof V1AdminResourcesResourceIdRoute
+  V1AdminResourcesImportsRoute: typeof V1AdminResourcesImportsRoute
+  V1AdminUsersUserIdRoute: typeof V1AdminUsersUserIdRoute
   V1OpenApikeyProfileRoute: typeof V1OpenApikeyProfileRoute
   V1OpenCardsRedeemRoute: typeof V1OpenCardsRedeemRoute
   V1OpenOrdersOrderNoRoute: typeof V1OpenOrdersOrderNoRoute
@@ -414,6 +582,11 @@ export interface RootRouteChildren {
   V1OpenResourcesImportsRoute: typeof V1OpenResourcesImportsRoute
   V1OpenWalletTransactionsRoute: typeof V1OpenWalletTransactionsRoute
   V1PickupMessagesMessageIdRoute: typeof V1PickupMessagesMessageIdRoute
+  V1AdminAnnouncementsIndexRoute: typeof V1AdminAnnouncementsIndexRoute
+  V1AdminCardsIndexRoute: typeof V1AdminCardsIndexRoute
+  V1AdminProjectsIndexRoute: typeof V1AdminProjectsIndexRoute
+  V1AdminResourcesIndexRoute: typeof V1AdminResourcesIndexRoute
+  V1AdminUsersIndexRoute: typeof V1AdminUsersIndexRoute
   V1OpenDomainsIndexRoute: typeof V1OpenDomainsIndexRoute
   V1OpenOrdersIndexRoute: typeof V1OpenOrdersIndexRoute
   V1OpenProjectsIndexRoute: typeof V1OpenProjectsIndexRoute
@@ -422,8 +595,10 @@ export interface RootRouteChildren {
   V1OpenWalletIndexRoute: typeof V1OpenWalletIndexRoute
   V1OpenDomainsDomainIdVerifyRoute: typeof V1OpenDomainsDomainIdVerifyRoute
   V1OpenResourcesResourceIdValidateRoute: typeof V1OpenResourcesResourceIdValidateRoute
+  V1OpenServersServerIdPollRoute: typeof V1OpenServersServerIdPollRoute
   V1OpenServersServerIdTestRoute: typeof V1OpenServersServerIdTestRoute
   V1OpenResourcesResourceIdIndexRoute: typeof V1OpenResourcesResourceIdIndexRoute
+  V1OpenServersServerIdIndexRoute: typeof V1OpenServersServerIdIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -491,6 +666,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1OpenapiDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/admin/overview': {
+      id: '/v1/admin/overview'
+      path: '/v1/admin/overview'
+      fullPath: '/v1/admin/overview'
+      preLoaderRoute: typeof V1AdminOverviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/inbound/webhook': {
       id: '/v1/inbound/webhook'
       path: '/v1/inbound/webhook'
@@ -510,6 +692,76 @@ declare module '@tanstack/react-router' {
       path: '/v1/pickup/batch'
       fullPath: '/v1/pickup/batch'
       preLoaderRoute: typeof V1PickupBatchRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/announcements/': {
+      id: '/v1/admin/announcements/'
+      path: '/v1/admin/announcements'
+      fullPath: '/v1/admin/announcements/'
+      preLoaderRoute: typeof V1AdminAnnouncementsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/announcements/$announcementId': {
+      id: '/v1/admin/announcements/$announcementId'
+      path: '/v1/admin/announcements/$announcementId'
+      fullPath: '/v1/admin/announcements/$announcementId'
+      preLoaderRoute: typeof V1AdminAnnouncementsAnnouncementIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/cards/': {
+      id: '/v1/admin/cards/'
+      path: '/v1/admin/cards'
+      fullPath: '/v1/admin/cards/'
+      preLoaderRoute: typeof V1AdminCardsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/projects/': {
+      id: '/v1/admin/projects/'
+      path: '/v1/admin/projects'
+      fullPath: '/v1/admin/projects/'
+      preLoaderRoute: typeof V1AdminProjectsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/projects/$projectId': {
+      id: '/v1/admin/projects/$projectId'
+      path: '/v1/admin/projects/$projectId'
+      fullPath: '/v1/admin/projects/$projectId'
+      preLoaderRoute: typeof V1AdminProjectsProjectIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/resources/': {
+      id: '/v1/admin/resources/'
+      path: '/v1/admin/resources'
+      fullPath: '/v1/admin/resources/'
+      preLoaderRoute: typeof V1AdminResourcesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/resources/$resourceId': {
+      id: '/v1/admin/resources/$resourceId'
+      path: '/v1/admin/resources/$resourceId'
+      fullPath: '/v1/admin/resources/$resourceId'
+      preLoaderRoute: typeof V1AdminResourcesResourceIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/resources/imports': {
+      id: '/v1/admin/resources/imports'
+      path: '/v1/admin/resources/imports'
+      fullPath: '/v1/admin/resources/imports'
+      preLoaderRoute: typeof V1AdminResourcesImportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/users/': {
+      id: '/v1/admin/users/'
+      path: '/v1/admin/users'
+      fullPath: '/v1/admin/users/'
+      preLoaderRoute: typeof V1AdminUsersIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/admin/users/$userId': {
+      id: '/v1/admin/users/$userId'
+      path: '/v1/admin/users/$userId'
+      fullPath: '/v1/admin/users/$userId'
+      preLoaderRoute: typeof V1AdminUsersUserIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/v1/open/apikey/profile': {
@@ -631,6 +883,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof V1OpenResourcesResourceIdValidateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v1/open/servers/$serverId/': {
+      id: '/v1/open/servers/$serverId/'
+      path: '/v1/open/servers/$serverId'
+      fullPath: '/v1/open/servers/$serverId/'
+      preLoaderRoute: typeof V1OpenServersServerIdIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v1/open/servers/$serverId/poll': {
+      id: '/v1/open/servers/$serverId/poll'
+      path: '/v1/open/servers/$serverId/poll'
+      fullPath: '/v1/open/servers/$serverId/poll'
+      preLoaderRoute: typeof V1OpenServersServerIdPollRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/v1/open/servers/$serverId/test': {
       id: '/v1/open/servers/$serverId/test'
       path: '/v1/open/servers/$serverId/test'
@@ -651,9 +917,16 @@ const rootRouteChildren: RootRouteChildren = {
   RegisterRoute: RegisterRoute,
   V1HealthRoute: V1HealthRoute,
   V1OpenapiDotjsonRoute: V1OpenapiDotjsonRoute,
+  V1AdminOverviewRoute: V1AdminOverviewRoute,
   V1InboundWebhookRoute: V1InboundWebhookRoute,
   V1PickupBatchRoute: V1PickupBatchRoute,
   V1PickupIndexRoute: V1PickupIndexRoute,
+  V1AdminAnnouncementsAnnouncementIdRoute:
+    V1AdminAnnouncementsAnnouncementIdRoute,
+  V1AdminProjectsProjectIdRoute: V1AdminProjectsProjectIdRoute,
+  V1AdminResourcesResourceIdRoute: V1AdminResourcesResourceIdRoute,
+  V1AdminResourcesImportsRoute: V1AdminResourcesImportsRoute,
+  V1AdminUsersUserIdRoute: V1AdminUsersUserIdRoute,
   V1OpenApikeyProfileRoute: V1OpenApikeyProfileRoute,
   V1OpenCardsRedeemRoute: V1OpenCardsRedeemRoute,
   V1OpenOrdersOrderNoRoute: V1OpenOrdersOrderNoRoute,
@@ -662,6 +935,11 @@ const rootRouteChildren: RootRouteChildren = {
   V1OpenResourcesImportsRoute: V1OpenResourcesImportsRoute,
   V1OpenWalletTransactionsRoute: V1OpenWalletTransactionsRoute,
   V1PickupMessagesMessageIdRoute: V1PickupMessagesMessageIdRoute,
+  V1AdminAnnouncementsIndexRoute: V1AdminAnnouncementsIndexRoute,
+  V1AdminCardsIndexRoute: V1AdminCardsIndexRoute,
+  V1AdminProjectsIndexRoute: V1AdminProjectsIndexRoute,
+  V1AdminResourcesIndexRoute: V1AdminResourcesIndexRoute,
+  V1AdminUsersIndexRoute: V1AdminUsersIndexRoute,
   V1OpenDomainsIndexRoute: V1OpenDomainsIndexRoute,
   V1OpenOrdersIndexRoute: V1OpenOrdersIndexRoute,
   V1OpenProjectsIndexRoute: V1OpenProjectsIndexRoute,
@@ -671,8 +949,10 @@ const rootRouteChildren: RootRouteChildren = {
   V1OpenDomainsDomainIdVerifyRoute: V1OpenDomainsDomainIdVerifyRoute,
   V1OpenResourcesResourceIdValidateRoute:
     V1OpenResourcesResourceIdValidateRoute,
+  V1OpenServersServerIdPollRoute: V1OpenServersServerIdPollRoute,
   V1OpenServersServerIdTestRoute: V1OpenServersServerIdTestRoute,
   V1OpenResourcesResourceIdIndexRoute: V1OpenResourcesResourceIdIndexRoute,
+  V1OpenServersServerIdIndexRoute: V1OpenServersServerIdIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

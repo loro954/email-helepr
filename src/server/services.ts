@@ -1,5 +1,6 @@
 import { getDb } from './db'
 import {
+  decryptSecret,
   encryptSecret,
   extractVerificationCode,
   generateApiKey,
@@ -8,6 +9,7 @@ import {
   randomToken,
   sha256Hex,
 } from './crypto'
+import { parseRawMimeEmail } from './inbound-adapters'
 import {
   lookupMxRecords,
   testMailServerConnectivity,
@@ -16,6 +18,12 @@ import {
   type MxCheckResult,
   type ServerConnectivityResult,
 } from './mail-checks'
+import {
+  fetchImapUnseenMessages,
+  fetchPop3Messages,
+  type FetchedRawMessage,
+  type MailPollConnectionConfig,
+} from './mail-poller'
 import type {
   AnnouncementDTO,
   ApiKeyDTO,
@@ -25,6 +33,7 @@ import type {
   MailServerDTO,
   OrderDTO,
   OrderStatus,
+  PollResultDTO,
   ProjectDTO,
   PublicUser,
   ResourceDTO,
@@ -140,7 +149,12 @@ function mapMailServer(row: Record<string, unknown>): MailServerDTO {
     username: String(row.username),
     status: String(row.status),
     hasSecret: Boolean(row.secret_encrypted),
+    useTls: row.use_tls == null ? null : Boolean(row.use_tls),
+    pollingEnabled: row.polling_enabled == null ? true : Boolean(row.polling_enabled),
     lastCheckedAt: row.last_checked_at == null ? null : String(row.last_checked_at),
+    lastPolledAt: row.last_polled_at == null ? null : String(row.last_polled_at),
+    lastPollError: row.last_poll_error == null ? null : String(row.last_poll_error),
+    lastPollCount: Number(row.last_poll_count ?? 0),
     createdAt: String(row.created_at),
   }
 }
@@ -189,10 +203,17 @@ export async function registerUser(email: string, password: string, name: string
 
   const passwordHash = await Bun.password.hash(password)
   const cleanName = name.trim() || normalizedEmail.split('@')[0] || 'User'
+  const adminEmails = new Set(
+    (process.env.ADMIN_EMAILS ?? '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  )
+  const role = adminEmails.has(normalizedEmail) ? 'admin' : 'user'
 
   const created = db
     .prepare('INSERT INTO users (email, password_hash, name, role, balance_cents) VALUES (?, ?, ?, ?, ?)')
-    .run(normalizedEmail, passwordHash, cleanName, 'user', 10000)
+    .run(normalizedEmail, passwordHash, cleanName, role, 10000)
 
   const userId = Number(created.lastInsertRowid)
   db.prepare(`
@@ -599,10 +620,24 @@ export function ingestInboundEmail(params: {
   bodyText: string
   bodyHtml?: string | null
   orderNo?: string | null
-}): { message: MailMessageDTO; matchedOrderNo: string | null; extractedCode: string | null } {
+  externalMessageId?: string | null
+}): { message: MailMessageDTO; matchedOrderNo: string | null; extractedCode: string | null; deduplicated?: boolean } {
   expireOverdueOrders()
   const db = getDb()
   const to = params.toAddress.trim().toLowerCase()
+  const externalId = params.externalMessageId?.trim() || null
+
+  if (externalId) {
+    const existing = db.query('SELECT * FROM messages WHERE external_message_id = ? LIMIT 1').get(externalId) as Record<string, unknown> | null
+    if (existing) {
+      return {
+        message: mapMessage(existing),
+        matchedOrderNo: null,
+        extractedCode: existing.extracted_code == null ? null : String(existing.extracted_code),
+        deduplicated: true,
+      }
+    }
+  }
 
   let insertedId = 0
   let matchedOrderNo: string | null = null
@@ -625,10 +660,20 @@ export function ingestInboundEmail(params: {
 
     const inserted = db
       .prepare(`
-        INSERT INTO messages (order_id, resource_id, from_address, to_address, subject, body_text, body_html, extracted_code)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO messages (order_id, resource_id, from_address, to_address, subject, body_text, body_html, extracted_code, external_message_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
-      .run(order?.id ?? null, resourceId, params.fromAddress.trim(), to, params.subject.trim(), params.bodyText, params.bodyHtml ?? null, extractedCode)
+      .run(
+        order?.id ?? null,
+        resourceId,
+        params.fromAddress.trim(),
+        to,
+        params.subject.trim(),
+        params.bodyText,
+        params.bodyHtml ?? null,
+        extractedCode,
+        externalId,
+      )
 
     insertedId = Number(inserted.lastInsertRowid)
 
@@ -738,7 +783,12 @@ export function listResources(userId: number, type?: string): ResourceDTO[] {
   return rows.map(mapResource)
 }
 
-export function importResourcesFromText(userId: number, rawText: string, type: ResourceType): {
+export function importResourcesFromText(
+  userId: number,
+  rawText: string,
+  type: ResourceType,
+  options?: { isPublic?: boolean; status?: ResourceStatus },
+): {
   imported: number
   skipped: number
   items: ResourceDTO[]
@@ -752,10 +802,12 @@ export function importResourcesFromText(userId: number, rawText: string, type: R
   let imported = 0
   let skipped = 0
   const items: ResourceDTO[] = []
+  const isPublic = options?.isPublic ? 1 : 0
+  const initialStatus: ResourceStatus = options?.status ?? 'pending'
 
   const insertStmt = db.prepare(`
     INSERT OR IGNORE INTO resources (user_id, type, email, suffix, credential_meta, credential_encrypted, is_public, status, last_checked_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, 'pending', NULL)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
   `)
 
   const tx = db.transaction(() => {
@@ -770,7 +822,7 @@ export function importResourcesFromText(userId: number, rawText: string, type: R
       const secretParts = parts.slice(1)
       const meta = secretParts.length > 0 ? `credential-fields:${secretParts.length}` : 'imported-txt'
       const encrypted = secretParts.length > 0 ? encryptSecret(secretParts.join('----')) : null
-      const res = insertStmt.run(userId, type, email, suffix, meta, encrypted)
+      const res = insertStmt.run(userId, type, email, suffix, meta, encrypted, isPublic, initialStatus)
       if (res.changes > 0) {
         imported += 1
         const row = db.query('SELECT * FROM resources WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
@@ -891,15 +943,65 @@ export function listMailServers(userId: number): MailServerDTO[] {
 
 export function createMailServer(
   userId: number,
-  input: { name: string; host: string; port: number; protocol: string; username: string; secret?: string },
+  input: {
+    name: string
+    host: string
+    port: number
+    protocol: string
+    username: string
+    secret?: string
+    useTls?: boolean | null
+    pollingEnabled?: boolean
+  },
 ): MailServerDTO {
   const db = getDb()
   const encrypted = input.secret?.trim() ? encryptSecret(input.secret.trim()) : null
+  const useTlsVal = typeof input.useTls === 'boolean' ? (input.useTls ? 1 : 0) : null
+  const pollingVal = input.pollingEnabled === false ? 0 : 1
   const res = db
-    .prepare('INSERT INTO mail_servers (user_id, name, host, port, protocol, username, secret_encrypted, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(userId, input.name.trim(), input.host.trim(), input.port, input.protocol, input.username.trim(), encrypted, 'pending')
+    .prepare(
+      'INSERT INTO mail_servers (user_id, name, host, port, protocol, username, secret_encrypted, status, use_tls, polling_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(userId, input.name.trim(), input.host.trim(), input.port, input.protocol, input.username.trim(), encrypted, 'pending', useTlsVal, pollingVal)
   const row = db.query('SELECT * FROM mail_servers WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
   return mapMailServer(row)
+}
+
+export function updateMailServer(
+  userId: number,
+  serverId: number,
+  input: { pollingEnabled?: boolean; useTls?: boolean | null },
+): MailServerDTO {
+  const db = getDb()
+  const existing = db.query('SELECT * FROM mail_servers WHERE id = ? AND user_id = ?').get(serverId, userId) as Record<string, unknown> | null
+  if (!existing) throw new AppError('Mail server not found.', 404, 'NOT_FOUND')
+
+  const nextPolling = typeof input.pollingEnabled === 'boolean' ? (input.pollingEnabled ? 1 : 0) : Number(existing.polling_enabled ?? 1)
+  const nextTls: number | null =
+    input.useTls === undefined
+      ? existing.use_tls == null
+        ? null
+        : Number(existing.use_tls)
+      : input.useTls == null
+        ? null
+        : input.useTls
+          ? 1
+          : 0
+
+  db.prepare('UPDATE mail_servers SET polling_enabled = ?, use_tls = ? WHERE id = ? AND user_id = ?').run(
+    nextPolling,
+    nextTls,
+    serverId,
+    userId,
+  )
+  const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
+  return mapMailServer(updated)
+}
+
+export function deleteMailServer(userId: number, serverId: number): void {
+  const db = getDb()
+  const res = db.prepare('DELETE FROM mail_servers WHERE id = ? AND user_id = ?').run(serverId, userId)
+  if (res.changes === 0) throw new AppError('Mail server not found.', 404, 'NOT_FOUND')
 }
 
 export async function testMailServer(
@@ -926,6 +1028,181 @@ export async function testMailServer(
 
   const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
   return { server: mapMailServer(updated), check }
+}
+
+const inFlightPolls = new Set<number>()
+
+export async function pollMailServer(
+  userId: number | null,
+  serverId: number,
+  options?: {
+    fetcher?: (protocol: 'imap' | 'pop3', config: MailPollConnectionConfig) => Promise<{ messages: FetchedRawMessage[] }>
+    maxMessages?: number
+  },
+): Promise<{ server: MailServerDTO; result: PollResultDTO }> {
+  const db = getDb()
+  const existing = (
+    userId == null
+      ? db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId)
+      : db.query('SELECT * FROM mail_servers WHERE id = ? AND user_id = ?').get(serverId, userId)
+  ) as Record<string, unknown> | null
+  if (!existing) throw new AppError('Mail server not found.', 404, 'NOT_FOUND')
+
+  const protocol = String(existing.protocol).toLowerCase()
+  if (protocol !== 'imap' && protocol !== 'pop3') {
+    throw new AppError(`Polling is supported only for IMAP and POP3 servers (got "${protocol}").`, 400, 'UNSUPPORTED_PROTOCOL')
+  }
+
+  if (inFlightPolls.has(serverId)) {
+    return {
+      server: mapMailServer(existing),
+      result: {
+        serverId,
+        protocol,
+        fetchedCount: 0,
+        ingestedCount: 0,
+        skippedCount: 0,
+        matchedOrders: [],
+        error: 'Poll already in progress.',
+      },
+    }
+  }
+
+  const secretEnc = existing.secret_encrypted == null ? null : String(existing.secret_encrypted)
+  if (!secretEnc) {
+    const errMsg = 'No password or app token stored for this mail server.'
+    db.prepare(`
+      UPDATE mail_servers
+      SET last_polled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), last_poll_error = ?
+      WHERE id = ?
+    `).run(errMsg, serverId)
+    const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
+    return {
+      server: mapMailServer(updated),
+      result: { serverId, protocol, fetchedCount: 0, ingestedCount: 0, skippedCount: 0, matchedOrders: [], error: errMsg },
+    }
+  }
+
+  inFlightPolls.add(serverId)
+  try {
+    const password = decryptSecret(secretEnc)
+    const config: MailPollConnectionConfig = {
+      host: String(existing.host),
+      port: Number(existing.port),
+      username: String(existing.username),
+      password,
+      useTls: existing.use_tls == null ? null : Boolean(existing.use_tls),
+      maxMessages: options?.maxMessages,
+    }
+
+    const fetcher = options?.fetcher
+    const fetched = fetcher
+      ? await fetcher(protocol, config)
+      : protocol === 'imap'
+        ? await fetchImapUnseenMessages(config)
+        : await fetchPop3Messages(config)
+
+    let ingestedCount = 0
+    let skippedCount = 0
+    const matchedOrders: string[] = []
+
+    for (const item of fetched.messages) {
+      const parsed = parseRawMimeEmail(item.raw)
+      if (!parsed.toAddress || !parsed.toAddress.includes('@')) {
+        skippedCount++
+        continue
+      }
+      const externalMessageId = `${protocol}:${serverId}:${item.externalId}`
+      const ingested = ingestInboundEmail({
+        toAddress: parsed.toAddress,
+        fromAddress: parsed.fromAddress || 'unknown@sender.invalid',
+        subject: parsed.subject,
+        bodyText: parsed.bodyText,
+        bodyHtml: parsed.bodyHtml,
+        externalMessageId,
+      })
+      if (ingested.deduplicated) {
+        skippedCount++
+      } else {
+        ingestedCount++
+        if (ingested.matchedOrderNo) matchedOrders.push(ingested.matchedOrderNo)
+      }
+    }
+
+    db.prepare(`
+      UPDATE mail_servers
+      SET status = 'healthy',
+          last_polled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+          last_poll_error = NULL,
+          last_poll_count = ?
+      WHERE id = ?
+    `).run(ingestedCount, serverId)
+
+    const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
+    return {
+      server: mapMailServer(updated),
+      result: {
+        serverId,
+        protocol,
+        fetchedCount: fetched.messages.length,
+        ingestedCount,
+        skippedCount,
+        matchedOrders,
+        error: null,
+      },
+    }
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Mail polling failed.'
+    const status = /auth|login|password|user rejected/i.test(errMsg) ? 'auth_error' : 'unreachable'
+    db.prepare(`
+      UPDATE mail_servers
+      SET status = ?,
+          last_polled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+          last_poll_error = ?
+      WHERE id = ?
+    `).run(status, errMsg, serverId)
+    const updated = db.query('SELECT * FROM mail_servers WHERE id = ?').get(serverId) as Record<string, unknown>
+    return {
+      server: mapMailServer(updated),
+      result: {
+        serverId,
+        protocol,
+        fetchedCount: 0,
+        ingestedCount: 0,
+        skippedCount: 0,
+        matchedOrders: [],
+        error: errMsg,
+      },
+    }
+  } finally {
+    inFlightPolls.delete(serverId)
+  }
+}
+
+export async function pollAllMailServers(options?: {
+  fetcher?: (protocol: 'imap' | 'pop3', config: MailPollConnectionConfig) => Promise<{ messages: FetchedRawMessage[] }>
+}): Promise<PollResultDTO[]> {
+  const db = getDb()
+  const rows = db
+    .query(`
+      SELECT id
+      FROM mail_servers
+      WHERE protocol IN ('imap', 'pop3')
+        AND polling_enabled = 1
+        AND secret_encrypted IS NOT NULL
+    `)
+    .all() as Array<{ id: number }>
+
+  const results: PollResultDTO[] = []
+  for (const row of rows) {
+    try {
+      const { result } = await pollMailServer(null, row.id, options)
+      results.push(result)
+    } catch (err) {
+      console.error(`Failed polling mail server #${row.id}:`, err)
+    }
+  }
+  return results
 }
 
 // ─── Wallet, Cards & Announcements ────────────────────────────────────────────

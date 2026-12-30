@@ -177,10 +177,17 @@ function initSchema(db: Database) {
 
   ensureColumn(db, 'mail_servers', 'secret_encrypted', 'TEXT')
   ensureColumn(db, 'mail_servers', 'last_checked_at', 'TEXT')
+  ensureColumn(db, 'mail_servers', 'use_tls', 'INTEGER')
+  ensureColumn(db, 'mail_servers', 'polling_enabled', 'INTEGER NOT NULL DEFAULT 1')
+  ensureColumn(db, 'mail_servers', 'last_polled_at', 'TEXT')
+  ensureColumn(db, 'mail_servers', 'last_poll_error', 'TEXT')
+  ensureColumn(db, 'mail_servers', 'last_poll_count', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(db, 'domains', 'last_checked_at', 'TEXT')
   ensureColumn(db, 'domains', 'last_error', 'TEXT')
   ensureColumn(db, 'resources', 'credential_encrypted', 'TEXT')
   ensureColumn(db, 'resources', 'is_public', 'INTEGER NOT NULL DEFAULT 0')
+  ensureColumn(db, 'messages', 'external_message_id', 'TEXT')
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_external_id ON messages(external_message_id) WHERE external_message_id IS NOT NULL`)
 }
 
 function ensureColumn(db: Database, table: string, column: string, definition: string) {

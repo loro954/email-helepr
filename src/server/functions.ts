@@ -7,6 +7,7 @@ import {
   createDomain,
   createMailServer,
   createOrder,
+  deleteMailServer,
   deleteResource,
   deleteSession,
   getDashboardSummary,
@@ -23,15 +24,33 @@ import {
   listWalletTransactions,
   loginUser,
   pickupMessages,
+  pollMailServer,
   redeemCardKey,
   refundOrder,
   registerUser,
   revokeApiKey,
   testMailServer,
+  updateMailServer,
   validateResource,
   verifyDomain,
 } from './services'
-import { buildClearSessionCookie, buildSessionCookie, parseCookie, SESSION_COOKIE_NAME } from './auth'
+import {
+  adminCreateAnnouncement,
+  adminCreateProject,
+  adminDeleteAnnouncement,
+  adminDeleteResource,
+  adminGetStats,
+  adminImportPublicResources,
+  adminListCardKeys,
+  adminListProjects,
+  adminListPublicResources,
+  adminListUsers,
+  adminMintCardKeys,
+  adminUpdateProject,
+  adminUpdateResourceStatus,
+  adminUpdateUser,
+} from './admin-services'
+import { buildClearSessionCookie, buildSessionCookie, parseCookie, requireAdmin, SESSION_COOKIE_NAME } from './auth'
 import { randomOtpCode } from './crypto'
 import type { PublicUser, ResourceType } from '../shared/types'
 
@@ -43,9 +62,13 @@ function getSessionUserFromServerRequest(): PublicUser | null {
 
 function requireSessionUser(): PublicUser {
   const user = getSessionUserFromServerRequest()
-  if (!user) {
-    throw new AppError('Please sign in to continue.', 401, 'UNAUTHORIZED')
-  }
+  if (!user) throw new AppError('Authentication required.', 401, 'UNAUTHORIZED')
+  return user
+}
+
+function requireAdminUser(): PublicUser {
+  const user = requireSessionUser()
+  requireAdmin(user)
   return user
 }
 
@@ -249,6 +272,8 @@ export const createMailServerFn = createServerFn({ method: 'POST' })
       protocol: z.enum(['imap', 'pop3', 'webhook', 'inbound_smtp']).default('imap'),
       username: z.string().min(1).max(120),
       secret: z.string().max(512).optional(),
+      useTls: z.boolean().nullable().optional(),
+      pollingEnabled: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -256,11 +281,42 @@ export const createMailServerFn = createServerFn({ method: 'POST' })
     return createMailServer(user.id, data)
   })
 
+export const updateMailServerFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      serverId: z.number().int().positive(),
+      pollingEnabled: z.boolean().optional(),
+      useTls: z.boolean().nullable().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const user = requireSessionUser()
+    return updateMailServer(user.id, data.serverId, {
+      pollingEnabled: data.pollingEnabled,
+      useTls: data.useTls,
+    })
+  })
+
+export const deleteMailServerFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ serverId: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    const user = requireSessionUser()
+    deleteMailServer(user.id, data.serverId)
+    return { ok: true }
+  })
+
 export const testMailServerFn = createServerFn({ method: 'POST' })
   .validator(z.object({ serverId: z.number().int().positive() }))
   .handler(async ({ data }) => {
     const user = requireSessionUser()
     return await testMailServer(user.id, data.serverId)
+  })
+
+export const pollMailServerFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ serverId: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    const user = requireSessionUser()
+    return await pollMailServer(user.id, data.serverId)
   })
 
 export const getApiKeysFn = createServerFn({ method: 'GET' }).handler(async () => {
@@ -301,4 +357,160 @@ export const redeemCardFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const user = requireSessionUser()
     return redeemCardKey(user.id, data.code)
+  })
+
+// ─── Admin Server Functions ───────────────────────────────────────────────────
+
+export const adminGetOverviewFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return adminGetStats()
+})
+
+export const adminListProjectsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return adminListProjects()
+})
+
+export const adminCreateProjectFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      slug: z.string().min(2).max(60),
+      name: z.string().min(1).max(80),
+      category: z.string().min(1).max(40),
+      description: z.string().min(1).max(280),
+      iconKey: z.string().max(32).optional(),
+      priceCents: z.number().int().min(0).max(1_000_000),
+      matchRegex: z.string().max(200).optional(),
+      timeoutSec: z.number().int().min(30).max(86400).optional(),
+      supplyMode: z.enum(['public_only', 'private_only', 'mixed']).optional(),
+      isActive: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    return adminCreateProject(data)
+  })
+
+export const adminUpdateProjectFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      projectId: z.number().int().positive(),
+      name: z.string().min(1).max(80).optional(),
+      category: z.string().min(1).max(40).optional(),
+      description: z.string().min(1).max(280).optional(),
+      priceCents: z.number().int().min(0).max(1_000_000).optional(),
+      matchRegex: z.string().max(200).optional(),
+      timeoutSec: z.number().int().min(30).max(86400).optional(),
+      supplyMode: z.enum(['public_only', 'private_only', 'mixed']).optional(),
+      isActive: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    const { projectId, ...rest } = data
+    return adminUpdateProject(projectId, rest)
+  })
+
+export const adminListPublicResourcesFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return adminListPublicResources()
+})
+
+export const adminImportPublicResourcesFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      type: z.enum(['microsoft', 'icloud', 'domain', 'proto']),
+      content: z.string().min(3).max(100_000),
+      markValid: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const admin = requireAdminUser()
+    return adminImportPublicResources(admin.id, data.content, data.type as ResourceType, data.markValid ?? true)
+  })
+
+export const adminUpdateResourceStatusFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      resourceId: z.number().int().positive(),
+      status: z.enum(['valid', 'pending', 'invalid', 'leased']),
+      isPublic: z.boolean().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    return adminUpdateResourceStatus(data.resourceId, data.status, data.isPublic)
+  })
+
+export const adminDeleteResourceFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ resourceId: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    adminDeleteResource(data.resourceId)
+    return { ok: true }
+  })
+
+export const adminListCardKeysFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return adminListCardKeys()
+})
+
+export const adminMintCardKeysFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      count: z.number().int().min(1).max(100),
+      amountCents: z.number().int().min(1).max(10_000_000),
+      prefix: z.string().min(1).max(8).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    return adminMintCardKeys(data)
+  })
+
+export const adminListAnnouncementsFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return listAnnouncements()
+})
+
+export const adminCreateAnnouncementFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      titleEn: z.string().min(1).max(160),
+      titleZh: z.string().min(1).max(160),
+      bodyEn: z.string().min(1).max(1000),
+      bodyZh: z.string().min(1).max(1000),
+      status: z.enum(['active', 'notice']).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    return adminCreateAnnouncement(data)
+  })
+
+export const adminDeleteAnnouncementFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.number().int().positive() }))
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    adminDeleteAnnouncement(data.id)
+    return { ok: true }
+  })
+
+export const adminListUsersFn = createServerFn({ method: 'GET' }).handler(async () => {
+  requireAdminUser()
+  return adminListUsers()
+})
+
+export const adminUpdateUserFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      userId: z.number().int().positive(),
+      role: z.enum(['user', 'admin']).optional(),
+      adjustBalanceCents: z.number().int().min(-10_000_000).max(10_000_000).optional(),
+      note: z.string().max(200).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    requireAdminUser()
+    return adminUpdateUser(data)
   })

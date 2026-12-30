@@ -67,6 +67,15 @@ export function requireScope(apiKey: ApiKeyDTO | null, requiredScope: string): v
   }
 }
 
+export function requireAdmin(user: PublicUser, apiKey?: ApiKeyDTO | null): void {
+  if (user.role !== 'admin') {
+    throw new AppError('Administrator privileges are required.', 403, 'FORBIDDEN')
+  }
+  if (apiKey && !hasScope(apiKey.scopes, 'admin')) {
+    throw new AppError('API key is missing required scope: admin.', 403, 'INSUFFICIENT_SCOPE')
+  }
+}
+
 export function authenticateRequest(
   request: Request,
   options?: { scope?: string },

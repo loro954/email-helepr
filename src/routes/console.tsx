@@ -14,14 +14,17 @@ import {
   Plus,
   RefreshCw,
   Send,
+  Shield,
   Trash2,
   X,
 } from 'lucide-react'
+import { AdminPanel } from '#/components/AdminPanel'
 import {
   createApiKeyFn,
   createDomainFn,
   createMailServerFn,
   createOrderFn,
+  deleteMailServerFn,
   deleteResourceFn,
   getApiKeysFn,
   getCurrentUserFn,
@@ -34,11 +37,13 @@ import {
   getResourcesFn,
   getWalletFn,
   importResourcesFn,
+  pollMailServerFn,
   redeemCardFn,
   refundOrderFn,
   revokeApiKeyFn,
   simulateInboundMailFn,
   testMailServerFn,
+  updateMailServerFn,
   validateResourceFn,
   verifyDomainFn,
 } from '#/server/functions'
@@ -55,7 +60,7 @@ export const Route = createFileRoute('/console')({
   component: ConsolePage,
 })
 
-type ConsoleTab = 'overview' | 'orders' | 'resources' | 'domains' | 'apikeys' | 'wallet'
+type ConsoleTab = 'overview' | 'orders' | 'resources' | 'domains' | 'apikeys' | 'wallet' | 'admin'
 
 function fmtMoney(cents: number) {
   return `$${(cents / 100).toFixed(2)}`
@@ -64,7 +69,7 @@ function fmtMoney(cents: number) {
 function statusBadge(status: string) {
   if (status === 'completed' || status === 'valid' || status === 'healthy') return 'badge-success'
   if (status === 'active' || status === 'pending' || status === 'leased') return 'badge-warning'
-  if (status === 'invalid' || status === 'expired') return 'badge-danger'
+  if (status === 'invalid' || status === 'expired' || status === 'auth_error' || status === 'unreachable') return 'badge-danger'
   return 'badge-neutral'
 }
 
@@ -94,6 +99,8 @@ function ConsolePage() {
   const [srvProtocol, setSrvProtocol] = useState<'imap' | 'pop3' | 'webhook' | 'inbound_smtp'>('imap')
   const [srvUser, setSrvUser] = useState('')
   const [srvSecret, setSrvSecret] = useState('')
+  const [srvTlsMode, setSrvTlsMode] = useState<'auto' | 'tls' | 'plain'>('auto')
+  const [srvPolling, setSrvPolling] = useState(true)
 
   // API key form
   const [newKeyName, setNewKeyName] = useState('')
@@ -267,12 +274,16 @@ function ConsolePage() {
           protocol: srvProtocol,
           username: srvUser,
           secret: srvSecret || undefined,
+          useTls: srvTlsMode === 'auto' ? null : srvTlsMode === 'tls',
+          pollingEnabled: srvPolling,
         },
       })
       setSrvName('')
       setSrvHost('')
       setSrvUser('')
       setSrvSecret('')
+      setSrvTlsMode('auto')
+      setSrvPolling(true)
       await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
       notify('success', 'Mail server added.')
     } catch (err) {
@@ -291,6 +302,44 @@ function ConsolePage() {
       }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Connectivity test failed')
+    }
+  }
+
+  const handlePollServer = async (serverId: number, serverName: string) => {
+    try {
+      const res = await pollMailServerFn({ data: { serverId } })
+      await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
+      await refreshAllAccountData()
+      if (res.result.error) {
+        notify('error', `${serverName}: ${res.result.error}`)
+      } else {
+        notify(
+          'success',
+          `${serverName}: fetched ${res.result.fetchedCount}, ingested ${res.result.ingestedCount} (${res.result.skippedCount} skipped)`,
+        )
+      }
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Poll failed')
+    }
+  }
+
+  const handleToggleServerPolling = async (serverId: number, enabled: boolean) => {
+    try {
+      await updateMailServerFn({ data: { serverId, pollingEnabled: !enabled } })
+      await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
+      notify('success', `Auto-polling ${!enabled ? 'enabled' : 'paused'}.`)
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to update server')
+    }
+  }
+
+  const handleDeleteServer = async (serverId: number) => {
+    try {
+      await deleteMailServerFn({ data: { serverId } })
+      await queryClient.invalidateQueries({ queryKey: ['mailServers'] })
+      notify('success', 'Mail server deleted.')
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to delete server')
     }
   }
 
@@ -327,6 +376,7 @@ function ConsolePage() {
     { id: 'domains', label: 'Domains & Servers', icon: <Globe size={16} /> },
     { id: 'apikeys', label: 'API Keys', icon: <KeyRound size={16} /> },
     { id: 'wallet', label: 'Wallet & Billing', icon: <CreditCard size={16} /> },
+    ...(summary?.user.role === 'admin' ? [{ id: 'admin' as const, label: 'Admin', icon: <Shield size={16} /> }] : []),
   ]
 
   return (
@@ -752,21 +802,32 @@ function ConsolePage() {
                       </select>
                       <input className="input" placeholder="Username" value={srvUser} onChange={(e) => setSrvUser(e.target.value)} required />
                     </div>
-                    <input
-                      className="input"
-                      type="password"
-                      placeholder="Password / API token (optional, encrypted at rest)"
-                      value={srvSecret}
-                      onChange={(e) => setSrvSecret(e.target.value)}
-                    />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 130px', gap: 8, alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        type="password"
+                        placeholder="Password / app token (encrypted at rest)"
+                        value={srvSecret}
+                        onChange={(e) => setSrvSecret(e.target.value)}
+                      />
+                      <select className="select" value={srvTlsMode} onChange={(e) => setSrvTlsMode(e.target.value as typeof srvTlsMode)}>
+                        <option value="auto">TLS: Auto</option>
+                        <option value="tls">TLS: On</option>
+                        <option value="plain">TLS: Off</option>
+                      </select>
+                    </div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                      <input type="checkbox" checked={srvPolling} onChange={(e) => setSrvPolling(e.target.checked)} />
+                      Enable automatic IMAP/POP3 polling
+                    </label>
                     <button type="submit" className="btn btn-primary btn-sm">Add mail server</button>
                   </form>
                   <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {servers.map((s) => (
                       <div key={s.id} className="card" style={{ padding: 12 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <strong>{s.name}</strong>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                             <span className={`badge ${statusBadge(s.status)}`}>{s.status}</span>
                             <span className="badge badge-neutral">{s.protocol}</span>
                             <button
@@ -776,11 +837,48 @@ function ConsolePage() {
                             >
                               Test
                             </button>
+                            {(s.protocol === 'imap' || s.protocol === 'pop3') && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => handlePollServer(s.id, s.name)}
+                                >
+                                  Poll Now
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => handleToggleServerPolling(s.id, s.pollingEnabled)}
+                                >
+                                  {s.pollingEnabled ? 'Pause' : 'Resume'}
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => handleDeleteServer(s.id)}
+                              title="Delete mail server"
+                            >
+                              <Trash2 size={14} />
+                            </button>
                           </div>
                         </div>
                         <div className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-                          {s.host}:{s.port} ({s.username}){s.hasSecret ? ' · secret stored' : ''}
+                          {s.host}:{s.port} ({s.username}){s.hasSecret ? ' · secret stored' : ' · no secret'}
+                          {(s.protocol === 'imap' || s.protocol === 'pop3') ? ` · poll: ${s.pollingEnabled ? 'on' : 'paused'}` : ''}
                         </div>
+                        {s.lastPolledAt && (
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                            Last polled {new Date(s.lastPolledAt).toLocaleString()} · ingested {s.lastPollCount}
+                          </div>
+                        )}
+                        {s.lastPollError && (
+                          <div style={{ fontSize: 11.5, color: 'var(--danger, #e11d48)', marginTop: 3 }}>
+                            Poll error: {s.lastPollError}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -934,6 +1032,10 @@ function ConsolePage() {
                 </div>
               </div>
             </div>
+          )}
+
+          {tab === 'admin' && summary?.user.role === 'admin' && (
+            <AdminPanel notify={notify} />
           )}
         </section>
       </div>

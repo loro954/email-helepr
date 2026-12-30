@@ -52,6 +52,44 @@ function extractEmailAddress(headerValue: string): string {
   return bareMatch ? bareMatch[0].trim().toLowerCase() : headerValue.trim().toLowerCase()
 }
 
+function decodeTransferBody(body: string, encoding: string): string {
+  const enc = encoding.trim().toLowerCase()
+  if (enc === 'base64') {
+    try {
+      return Buffer.from(body.replace(/\s+/g, ''), 'base64').toString('utf8')
+    } catch {
+      return body
+    }
+  }
+  if (enc === 'quoted-printable') {
+    const joined = body.replace(/=\r?\n/g, '')
+    const bytes: number[] = []
+    for (let i = 0; i < joined.length; i++) {
+      if (joined[i] === '=' && /^[0-9A-Fa-f]{2}$/.test(joined.slice(i + 1, i + 3))) {
+        bytes.push(Number.parseInt(joined.slice(i + 1, i + 3), 16))
+        i += 2
+      } else {
+        bytes.push(...Buffer.from(joined[i], 'utf8'))
+      }
+    }
+    return Buffer.from(bytes).toString('utf8')
+  }
+  return body
+}
+
+function parseHeadersMap(block: string): Map<string, string> {
+  const unfolded = block.replace(/\n[ \t]+/g, ' ')
+  const headers = new Map<string, string>()
+  for (const line of unfolded.split('\n')) {
+    const colon = line.indexOf(':')
+    if (colon === -1) continue
+    const key = line.slice(0, colon).trim().toLowerCase()
+    const val = line.slice(colon + 1).trim()
+    if (!headers.has(key)) headers.set(key, val)
+  }
+  return headers
+}
+
 export function parseRawMimeEmail(raw: string): {
   toAddress: string
   fromAddress: string
@@ -64,18 +102,10 @@ export function parseRawMimeEmail(raw: string): {
   const headerBlock = splitIdx === -1 ? normalized : normalized.slice(0, splitIdx)
   const bodyBlock = splitIdx === -1 ? '' : normalized.slice(splitIdx + 2)
 
-  // Unfold RFC 5322 folded headers
-  const unfolded = headerBlock.replace(/\n[ \t]+/g, ' ')
-  const headers = new Map<string, string>()
-  for (const line of unfolded.split('\n')) {
-    const colon = line.indexOf(':')
-    if (colon === -1) continue
-    const key = line.slice(0, colon).trim().toLowerCase()
-    const val = line.slice(colon + 1).trim()
-    if (!headers.has(key)) headers.set(key, val)
-  }
+  const headers = parseHeadersMap(headerBlock)
 
-  let bodyText = bodyBlock.trim()
+  const topEncoding = headers.get('content-transfer-encoding') ?? ''
+  let bodyText = decodeTransferBody(bodyBlock, topEncoding).trim()
   let bodyHtml: string | null = null
 
   const contentType = headers.get('content-type') ?? ''
@@ -88,11 +118,13 @@ export function parseRawMimeEmail(raw: string): {
       if (part.trimStart().startsWith('--')) break
       const pSplit = part.indexOf('\n\n')
       if (pSplit === -1) continue
-      const pHeaders = part.slice(0, pSplit).toLowerCase()
-      const pBody = part.slice(pSplit + 2).trim()
-      if (pHeaders.includes('text/plain') && !foundPlain) {
+      const pHeadersMap = parseHeadersMap(part.slice(0, pSplit))
+      const pContentType = (pHeadersMap.get('content-type') ?? '').toLowerCase()
+      const pEncoding = pHeadersMap.get('content-transfer-encoding') ?? ''
+      const pBody = decodeTransferBody(part.slice(pSplit + 2), pEncoding).trim()
+      if (pContentType.includes('text/plain') && !foundPlain) {
         foundPlain = pBody
-      } else if (pHeaders.includes('text/html') && !bodyHtml) {
+      } else if (pContentType.includes('text/html') && !bodyHtml) {
         bodyHtml = pBody
       }
     }
@@ -102,12 +134,15 @@ export function parseRawMimeEmail(raw: string): {
       bodyText = bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
     }
   } else if (contentType.toLowerCase().includes('text/html')) {
-    bodyHtml = bodyBlock.trim()
+    bodyHtml = decodeTransferBody(bodyBlock, topEncoding).trim()
     bodyText = bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
   }
 
+  const recipientRaw =
+    headers.get('to') || headers.get('delivered-to') || headers.get('x-original-to') || ''
+
   return {
-    toAddress: extractEmailAddress(headers.get('to') ?? ''),
+    toAddress: extractEmailAddress(recipientRaw),
     fromAddress: headers.get('from') ?? '',
     subject: headers.get('subject') ?? '',
     bodyText,

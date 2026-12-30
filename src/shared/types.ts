@@ -108,7 +108,12 @@ export interface MailServerDTO {
   username: string
   status: string
   hasSecret: boolean
+  useTls: boolean | null
+  pollingEnabled: boolean
   lastCheckedAt: string | null
+  lastPolledAt: string | null
+  lastPollError: string | null
+  lastPollCount: number
   createdAt: string
 }
 
@@ -156,4 +161,52 @@ export interface DashboardSummaryDTO {
   }
   recentOrders: OrderDTO[]
   announcements: AnnouncementDTO[]
+}
+
+export interface PollResultDTO {
+  serverId: number
+  protocol: string
+  fetchedCount: number
+  ingestedCount: number
+  skippedCount: number
+  matchedOrders: string[]
+  error: string | null
+}
+
+export interface CardKeyDTO {
+  id: number
+  code: string
+  amountCents: number
+  redeemedBy: number | null
+  redeemedByEmail: string | null
+  redeemedAt: string | null
+  createdAt: string
+}
+
+export interface AdminStatsDTO {
+  totalUsers: number
+  totalOrders: number
+  activeOrders: number
+  completedOrders: number
+  publicResourcesTotal: number
+  publicResourcesValid: number
+  publicResourcesLeased: number
+  unusedCardKeys: number
+  pollableServers: number
+}
+
+export interface AdminProjectDTO {
+  id: number
+  slug: string
+  name: string
+  category: string
+  description: string
+  iconKey: string
+  priceCents: number
+  avgLatencySec: number
+  successRate: number
+  matchRegex: string
+  timeoutSec: number
+  supplyMode: SupplyMode
+  isActive: boolean
 }
