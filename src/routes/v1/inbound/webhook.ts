@@ -21,6 +21,8 @@ export const Route = createFileRoute('/v1/inbound/webhook')({
 
           const rawBody = await readInboundRequestBody(request)
           const email = parseInboundWebhookPayload(rawBody)
+          const svixId = request.headers.get('svix-id')?.trim() || null
+          const externalMessageId = email.externalMessageId ?? (svixId ? `svix:${svixId}` : null)
           const result = ingestInboundEmail({
             toAddress: email.toAddress,
             fromAddress: email.fromAddress,
@@ -28,8 +30,9 @@ export const Route = createFileRoute('/v1/inbound/webhook')({
             bodyText: email.bodyText,
             bodyHtml: email.bodyHtml,
             orderNo: email.orderNo,
+            externalMessageId,
           })
-          return jsonOk({ provider: email.provider, ...result }, 201)
+          return jsonOk({ provider: email.provider, ...result }, result.deduplicated ? 200 : 201)
         } catch (err) {
           return jsonError(err)
         }

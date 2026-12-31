@@ -8,6 +8,13 @@ export interface NormalizedInboundEmail {
   bodyText: string
   bodyHtml: string | null
   orderNo: string | null
+  externalMessageId: string | null
+}
+
+function normalizeMessageId(raw: string | null | undefined, prefix: string): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim().replace(/^<+|>+$/g, '').trim()
+  return trimmed ? `${prefix}:${trimmed}` : null
 }
 
 const genericSchema = z.object({
@@ -17,11 +24,16 @@ const genericSchema = z.object({
   text: z.string().default(''),
   html: z.string().nullable().optional(),
   orderNo: z.string().nullable().optional(),
+  messageId: z.string().optional(),
+  externalMessageId: z.string().optional(),
 })
 
 const resendSchema = z.object({
+  id: z.string().optional(),
   type: z.literal('email.received').optional(),
   data: z.object({
+    email_id: z.string().optional(),
+    message_id: z.string().optional(),
     to: z.union([z.string().email(), z.array(z.string().email()).min(1)]),
     from: z.string().min(1),
     subject: z.string().default(''),
@@ -36,6 +48,8 @@ const mailgunSchema = z.object({
   subject: z.string().default(''),
   'body-plain': z.string().default(''),
   'body-html': z.string().nullable().optional(),
+  'Message-Id': z.string().optional(),
+  'message-id': z.string().optional(),
 })
 
 const rawMimeSchema = z.object({
@@ -43,6 +57,8 @@ const rawMimeSchema = z.object({
   to: z.string().email().optional(),
   from: z.string().min(1).optional(),
   orderNo: z.string().nullable().optional(),
+  messageId: z.string().optional(),
+  externalMessageId: z.string().optional(),
 })
 
 function extractEmailAddress(headerValue: string): string {
@@ -96,6 +112,7 @@ export function parseRawMimeEmail(raw: string): {
   subject: string
   bodyText: string
   bodyHtml: string | null
+  messageId: string | null
 } {
   const normalized = raw.replace(/\r\n/g, '\n')
   const splitIdx = normalized.indexOf('\n\n')
@@ -140,6 +157,7 @@ export function parseRawMimeEmail(raw: string): {
 
   const recipientRaw =
     headers.get('to') || headers.get('delivered-to') || headers.get('x-original-to') || ''
+  const rawMessageId = headers.get('message-id')?.trim().replace(/^<+|>+$/g, '').trim() || null
 
   return {
     toAddress: extractEmailAddress(recipientRaw),
@@ -147,6 +165,7 @@ export function parseRawMimeEmail(raw: string): {
     subject: headers.get('subject') ?? '',
     bodyText,
     bodyHtml,
+    messageId: rawMessageId,
   }
 }
 
@@ -166,6 +185,10 @@ export function parseInboundWebhookPayload(payload: unknown): NormalizedInboundE
         bodyText: parsed.data.text ?? (parsed.data.html ? parsed.data.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : ''),
         bodyHtml: parsed.data.html ?? null,
         orderNo: null,
+        externalMessageId: normalizeMessageId(
+          parsed.data.email_id ?? parsed.data.message_id ?? parsed.id,
+          'resend',
+        ),
       }
     }
 
@@ -180,6 +203,10 @@ export function parseInboundWebhookPayload(payload: unknown): NormalizedInboundE
         bodyText: parsed['body-plain'],
         bodyHtml: parsed['body-html'] ?? null,
         orderNo: null,
+        externalMessageId: normalizeMessageId(
+          parsed['Message-Id'] ?? parsed['message-id'],
+          'mailgun',
+        ),
       }
     }
 
@@ -203,6 +230,10 @@ export function parseInboundWebhookPayload(payload: unknown): NormalizedInboundE
         bodyText: mime.bodyText,
         bodyHtml: mime.bodyHtml,
         orderNo: parsed.orderNo ?? null,
+        externalMessageId: normalizeMessageId(
+          parsed.externalMessageId ?? parsed.messageId ?? mime.messageId,
+          'mime',
+        ),
       }
     }
   }
@@ -217,6 +248,10 @@ export function parseInboundWebhookPayload(payload: unknown): NormalizedInboundE
     bodyText: parsed.text,
     bodyHtml: parsed.html ?? null,
     orderNo: parsed.orderNo ?? null,
+    externalMessageId: normalizeMessageId(
+      parsed.externalMessageId ?? parsed.messageId,
+      'webhook',
+    ),
   }
 }
 
