@@ -1,6 +1,7 @@
 import dns from 'node:dns/promises'
 import net from 'node:net'
 import tls from 'node:tls'
+import { assertSafeWebhookUrl, resolveSafeMailTarget } from './network-guard'
 
 export interface MxCheckResult {
   valid: boolean
@@ -94,17 +95,25 @@ export async function testMailServerConnectivity(server: {
   port: number
   protocol: string
   timeoutMs?: number
+  allowPrivateHosts?: boolean
 }): Promise<ServerConnectivityResult> {
   const timeoutMs = server.timeoutMs ?? 4000
   const started = Date.now()
 
   if (server.protocol === 'webhook') {
-    const targetUrl = /^https?:\/\//i.test(server.host) ? server.host : `https://${server.host}`
     try {
+      const targetUrl = await assertSafeWebhookUrl(server.host, {
+        allowPrivateHosts: server.allowPrivateHosts,
+      })
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
-        const res = await fetch(targetUrl, { method: 'HEAD', signal: controller.signal })
+        // Use redirect: 'manual' so a public URL cannot 30x-redirect into internal networks
+        const res = await fetch(targetUrl.toString(), {
+          method: 'HEAD',
+          redirect: 'manual',
+          signal: controller.signal,
+        })
         return {
           healthy: res.status < 500,
           latencyMs: Date.now() - started,
@@ -124,6 +133,20 @@ export async function testMailServerConnectivity(server: {
     }
   }
 
+  let target: { hostname: string; address: string; family: 4 | 6 }
+  try {
+    target = await resolveSafeMailTarget(server.host, {
+      allowPrivateHosts: server.allowPrivateHosts,
+    })
+  } catch (err) {
+    return {
+      healthy: false,
+      latencyMs: Date.now() - started,
+      banner: null,
+      error: err instanceof Error ? err.message : 'Mail server host rejected.',
+    }
+  }
+
   const useTls = server.port === 993 || server.port === 995 || server.port === 465
 
   return new Promise<ServerConnectivityResult>((resolve) => {
@@ -139,8 +162,13 @@ export async function testMailServerConnectivity(server: {
     }
 
     const socket = useTls
-      ? tls.connect({ host: server.host, port: server.port, servername: server.host, rejectUnauthorized: true })
-      : net.createConnection({ host: server.host, port: server.port })
+      ? tls.connect({
+          host: target.address,
+          port: server.port,
+          servername: net.isIP(target.hostname) ? undefined : target.hostname,
+          rejectUnauthorized: true,
+        })
+      : net.createConnection({ host: target.address, port: server.port, family: target.family })
 
     const timer = setTimeout(() => {
       finish({

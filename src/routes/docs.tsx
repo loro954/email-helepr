@@ -12,6 +12,7 @@ const GROUPS: Array<{ id: OpenApiEndpoint['group']; label: string; desc: string 
   { id: 'resources', label: 'Resource Management', desc: 'Manage Outlook/iCloud/domain/Proto resources, TXT imports, and relays.' },
   { id: 'finance', label: 'Wallet & Billing', desc: 'Balance checks, ledger transactions, and prepaid card redemption.' },
   { id: 'inbound', label: 'Inbound Webhook', desc: 'Push incoming email payloads for automatic OTP extraction.' },
+  { id: 'admin', label: 'Admin API', desc: 'Platform stats, project management, public mailbox pool, card minting, announcements, and user administration.' },
 ]
 
 function DocsPage() {
@@ -40,7 +41,7 @@ function DocsPage() {
       }
 
       let body: string | undefined
-      if (ep.method === 'POST') {
+      if (ep.method === 'POST' || ep.method === 'PATCH') {
         headers['Content-Type'] = 'application/json'
         body = requestBodies[ep.id] ?? JSON.stringify(ep.sampleBody ?? {}, null, 2)
       }

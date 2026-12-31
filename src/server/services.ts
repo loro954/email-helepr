@@ -1,3 +1,4 @@
+import net from 'node:net'
 import { getDb } from './db'
 import {
   decryptSecret,
@@ -24,6 +25,7 @@ import {
   type FetchedRawMessage,
   type MailPollConnectionConfig,
 } from './mail-poller'
+import { isBlockedHostname, isBlockedIpAddress, isPrivateMailHostsAllowed } from './network-guard'
 import type {
   AnnouncementDTO,
   ApiKeyDTO,
@@ -954,6 +956,34 @@ export function createMailServer(
     pollingEnabled?: boolean
   },
 ): MailServerDTO {
+  const rawHost = input.host.trim()
+  if (!isPrivateMailHostsAllowed()) {
+    let checkHost = rawHost
+    if (input.protocol === 'webhook') {
+      let parsed: URL
+      try {
+        parsed = new URL(/^https?:\/\//i.test(rawHost) ? rawHost : `https://${rawHost}`)
+      } catch {
+        throw new AppError('Invalid webhook URL.', 400, 'INVALID_HOST')
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new AppError('Webhook URL must use http or https.', 400, 'INVALID_HOST')
+      }
+      if (parsed.username || parsed.password) {
+        throw new AppError('Webhook URL must not contain embedded credentials.', 400, 'INVALID_HOST')
+      }
+      checkHost = parsed.hostname
+    }
+    const cleanHost = checkHost.replace(/^\[|\]$/g, '').toLowerCase()
+    if (net.isIP(cleanHost)) {
+      if (isBlockedIpAddress(cleanHost)) {
+        throw new AppError(`Private or reserved IP addresses are not allowed (${cleanHost}).`, 400, 'INVALID_HOST')
+      }
+    } else if (isBlockedHostname(cleanHost)) {
+      throw new AppError(`Internal hostnames are not allowed (${cleanHost}).`, 400, 'INVALID_HOST')
+    }
+  }
+
   const db = getDb()
   const encrypted = input.secret?.trim() ? encryptSecret(input.secret.trim()) : null
   const useTlsVal = typeof input.useTls === 'boolean' ? (input.useTls ? 1 : 0) : null
@@ -962,7 +992,7 @@ export function createMailServer(
     .prepare(
       'INSERT INTO mail_servers (user_id, name, host, port, protocol, username, secret_encrypted, status, use_tls, polling_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run(userId, input.name.trim(), input.host.trim(), input.port, input.protocol, input.username.trim(), encrypted, 'pending', useTlsVal, pollingVal)
+    .run(userId, input.name.trim(), rawHost, input.port, input.protocol, input.username.trim(), encrypted, 'pending', useTlsVal, pollingVal)
   const row = db.query('SELECT * FROM mail_servers WHERE id = ?').get(Number(res.lastInsertRowid)) as Record<string, unknown>
   return mapMailServer(row)
 }

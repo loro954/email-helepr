@@ -19,6 +19,7 @@ import {
 
 let tempDir: string | null = null
 const servers: net.Server[] = []
+const prevAllowPrivate = process.env.ALLOW_PRIVATE_MAIL_HOSTS
 
 function setupTempDb() {
   closeDb()
@@ -27,10 +28,13 @@ function setupTempDb() {
   process.env.CREDENTIAL_ENCRYPTION_KEY = 'test-poll-encryption-key'
   process.env.SEED_DEMO = 'false'
   process.env.NODE_ENV = 'test'
+  process.env.ALLOW_PRIVATE_MAIL_HOSTS = 'true'
 }
 
 afterEach(async () => {
   closeDb()
+  if (prevAllowPrivate === undefined) delete process.env.ALLOW_PRIVATE_MAIL_HOSTS
+  else process.env.ALLOW_PRIVATE_MAIL_HOSTS = prevAllowPrivate
   while (servers.length > 0) {
     const s = servers.pop()!
     await new Promise<void>((resolve) => s.close(() => resolve()))
@@ -188,6 +192,7 @@ describe('IMAP / POP3 polling', () => {
       username: 'popbox',
       password: 'pw',
       useTls: false,
+      allowPrivateHosts: true,
     })
 
     expect(res.messages).toHaveLength(1)
@@ -209,6 +214,7 @@ describe('IMAP / POP3 polling', () => {
         username: 'user\r\nLOGOUT',
         password: 'pw',
         useTls: false,
+        allowPrivateHosts: true,
       }),
     ).rejects.toThrow('Invalid control characters')
   })
