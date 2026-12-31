@@ -1,5 +1,6 @@
 import net from 'node:net'
 import tls from 'node:tls'
+import { resolveSafeMailTarget } from './network-guard'
 
 export interface MailPollConnectionConfig {
   host: string
@@ -10,6 +11,7 @@ export interface MailPollConnectionConfig {
   timeoutMs?: number
   maxMessages?: number
   maxMessageBytes?: number
+  allowPrivateHosts?: boolean
 }
 
 export interface FetchedRawMessage {
@@ -151,7 +153,9 @@ async function openSocket(
   port: number,
   useTls: boolean,
   timeoutMs: number,
+  allowPrivateHosts?: boolean,
 ): Promise<net.Socket | tls.TLSSocket> {
+  const target = await resolveSafeMailTarget(host, { allowPrivateHosts })
   return await new Promise((resolve, reject) => {
     let settled = false
     const onError = (err: Error) => {
@@ -161,7 +165,7 @@ async function openSocket(
       reject(err)
     }
     const timer = setTimeout(() => {
-      onError(new Error(`Connection to ${host}:${port} timed out after ${timeoutMs}ms.`))
+      onError(new Error(`Connection to ${target.hostname}:${port} timed out after ${timeoutMs}ms.`))
     }, timeoutMs)
 
     const onReady = () => {
@@ -173,8 +177,16 @@ async function openSocket(
     }
 
     const socket: net.Socket | tls.TLSSocket = useTls
-      ? tls.connect({ host, port, servername: host, rejectUnauthorized: true }, onReady)
-      : net.createConnection({ host, port }, onReady)
+      ? tls.connect(
+          {
+            host: target.address,
+            port,
+            servername: net.isIP(target.hostname) ? undefined : target.hostname,
+            rejectUnauthorized: true,
+          },
+          onReady,
+        )
+      : net.createConnection({ host: target.address, port, family: target.family }, onReady)
 
     socket.once('error', onError)
   })
@@ -188,7 +200,7 @@ export async function fetchImapUnseenMessages(
   const maxBytes = config.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES
   const useTls = resolveUseTls('imap', config.port, config.useTls)
 
-  const socket = await openSocket(config.host, config.port, useTls, timeoutMs)
+  const socket = await openSocket(config.host, config.port, useTls, timeoutMs, config.allowPrivateHosts)
   const reader = new SocketByteReader(socket, timeoutMs, maxBytes + 64 * 1024)
   let seq = 0
   const nextTag = () => `A${String(++seq).padStart(4, '0')}`
@@ -297,7 +309,7 @@ export async function fetchPop3Messages(config: MailPollConnectionConfig): Promi
   const maxBytes = config.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES
   const useTls = resolveUseTls('pop3', config.port, config.useTls)
 
-  const socket = await openSocket(config.host, config.port, useTls, timeoutMs)
+  const socket = await openSocket(config.host, config.port, useTls, timeoutMs, config.allowPrivateHosts)
   const reader = new SocketByteReader(socket, timeoutMs, maxBytes + 64 * 1024)
 
   const readDotTerminated = async (): Promise<string[]> => {

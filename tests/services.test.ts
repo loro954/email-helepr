@@ -210,6 +210,8 @@ describe('services core flows & security', () => {
     await new Promise<void>((resolve) => tcpServer.listen(0, '127.0.0.1', () => resolve()))
     const addr = tcpServer.address() as net.AddressInfo
 
+    const prevAllowPrivate = process.env.ALLOW_PRIVATE_MAIL_HOSTS
+    process.env.ALLOW_PRIVATE_MAIL_HOSTS = 'true'
     try {
       const srv = createMailServer(user.id, {
         name: 'Loopback IMAP',
@@ -225,6 +227,8 @@ describe('services core flows & security', () => {
       expect(tested.check.banner).toContain('* OK')
       expect(tested.server.status).toBe('healthy')
     } finally {
+      if (prevAllowPrivate === undefined) delete process.env.ALLOW_PRIVATE_MAIL_HOSTS
+      else process.env.ALLOW_PRIVATE_MAIL_HOSTS = prevAllowPrivate
       tcpServer.close()
     }
 

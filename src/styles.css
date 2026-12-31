@@ -1027,6 +1027,7 @@ pre,
 
 .method-GET { background: var(--info-soft); color: var(--info); }
 .method-POST { background: var(--success-soft); color: var(--success); }
+.method-PATCH { background: var(--warning-soft, rgba(245, 158, 11, 0.14)); color: var(--warning, #d97706); }
 .method-DELETE { background: var(--danger-soft); color: var(--danger); }
 
 .endpoint-path {
