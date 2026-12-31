@@ -262,6 +262,12 @@ export function deleteSession(rawToken: string): void {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(sha256Hex(rawToken))
 }
 
+export function pruneExpiredSessions(nowIso = new Date().toISOString()): number {
+  const db = getDb()
+  const res = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso)
+  return res.changes
+}
+
 export function getUserBySessionToken(rawToken: string | null | undefined): PublicUser | null {
   if (!rawToken) return null
   const db = getDb()
@@ -1037,7 +1043,9 @@ export function deleteMailServer(userId: number, serverId: number): void {
 export async function testMailServer(
   userId: number,
   serverId: number,
-  options?: { tester?: (server: { host: string; port: number; protocol: string }) => Promise<ServerConnectivityResult> },
+  options?: {
+    tester?: (server: { host: string; port: number; protocol: string; useTls?: boolean | null }) => Promise<ServerConnectivityResult>
+  },
 ): Promise<{ server: MailServerDTO; check: ServerConnectivityResult }> {
   const db = getDb()
   const existing = db.query('SELECT * FROM mail_servers WHERE id = ? AND user_id = ?').get(serverId, userId) as Record<string, unknown> | null
@@ -1048,6 +1056,7 @@ export async function testMailServer(
     host: String(existing.host),
     port: Number(existing.port),
     protocol: String(existing.protocol),
+    useTls: existing.use_tls == null ? null : Boolean(existing.use_tls),
   })
 
   db.prepare(`

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { authenticateRequest, hasScope, resetRateLimits } from '../src/server/auth'
+import { authenticateRequest, hasScope, pruneRateLimits, resetRateLimits } from '../src/server/auth'
 import { closeDb, getDb } from '../src/server/db'
-import { createApiKey, registerUser } from '../src/server/services'
+import { createApiKey, createSession, pruneExpiredSessions, registerUser } from '../src/server/services'
 
 let tmpDir = ''
 
@@ -75,5 +75,45 @@ describe('auth scopes, rate limiting, and demo seeding', () => {
     } finally {
       process.env.NODE_ENV = prevEnv
     }
+  })
+
+  it('prunes expired rate-limit buckets and expired sessions while preserving active entries', async () => {
+    const { user } = await registerUser('prune@example.com', 'password123', 'Prune User')
+    const { rawKey } = createApiKey(user.id, 'Prune Key', 'orders:read')
+
+    authenticateRequest(
+      new Request('http://localhost:3000/v1/open/orders', {
+        headers: { Authorization: `Bearer ${rawKey}` },
+      }),
+      { scope: 'orders:read' },
+    )
+
+    // Still inside the 60s window
+    expect(pruneRateLimits(Date.now() + 10_000)).toBe(0)
+    // Past the 60s window
+    expect(pruneRateLimits(Date.now() + 65_000)).toBe(1)
+
+    createSession(user.id)
+    const db = getDb()
+    db.prepare(`INSERT INTO sessions (id, user_id, expires_at) VALUES ('expired-hash', ?, ?)`).run(
+      user.id,
+      '2020-01-01T00:00:00.000Z',
+    )
+
+    expect(pruneExpiredSessions('2026-12-31T00:00:00.000Z')).toBe(1)
+    const expiredRow = db.query(`SELECT id FROM sessions WHERE id = 'expired-hash'`).get()
+    expect(expiredRow).toBeNull()
+    const remaining = db.query('SELECT COUNT(*) as c FROM sessions WHERE user_id = ?').get(user.id) as { c: number }
+    expect(remaining.c).toBe(2)
+
+    const indexes = db
+      .query(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+      .all()
+      .map((r) => String((r as { name: string }).name))
+    expect(indexes).toContain('idx_orders_status_expires_at')
+    expect(indexes).toContain('idx_orders_user_id')
+    expect(indexes).toContain('idx_messages_order_id')
+    expect(indexes).toContain('idx_wallet_tx_user_id')
+    expect(indexes).toContain('idx_sessions_expires_at')
   })
 })

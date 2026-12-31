@@ -187,7 +187,16 @@ function initSchema(db: Database) {
   ensureColumn(db, 'resources', 'credential_encrypted', 'TEXT')
   ensureColumn(db, 'resources', 'is_public', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(db, 'messages', 'external_message_id', 'TEXT')
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_external_id ON messages(external_message_id) WHERE external_message_id IS NOT NULL`)
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_external_id ON messages(external_message_id) WHERE external_message_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_orders_status_expires_at ON orders(status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_orders_user_id ON orders(user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_orders_delivery_email_status ON orders(lower(delivery_email), status);
+    CREATE INDEX IF NOT EXISTS idx_messages_order_id ON messages(order_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_to_address ON messages(lower(to_address));
+    CREATE INDEX IF NOT EXISTS idx_wallet_tx_user_id ON wallet_transactions(user_id, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+  `)
 }
 
 function ensureColumn(db: Database, table: string, column: string, definition: string) {

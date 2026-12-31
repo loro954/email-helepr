@@ -94,6 +94,7 @@ export async function testMailServerConnectivity(server: {
   host: string
   port: number
   protocol: string
+  useTls?: boolean | null
   timeoutMs?: number
   allowPrivateHosts?: boolean
 }): Promise<ServerConnectivityResult> {
@@ -147,7 +148,10 @@ export async function testMailServerConnectivity(server: {
     }
   }
 
-  const useTls = server.port === 993 || server.port === 995 || server.port === 465
+  const useTls =
+    typeof server.useTls === 'boolean'
+      ? server.useTls
+      : server.port === 993 || server.port === 995 || server.port === 465
 
   return new Promise<ServerConnectivityResult>((resolve) => {
     let settled = false

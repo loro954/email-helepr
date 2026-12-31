@@ -219,10 +219,16 @@ describe('services core flows & security', () => {
         port: addr.port,
         protocol: 'imap',
         username: 'tester',
+        useTls: false,
       })
+      let seenUseTls: boolean | null | undefined
       const tested = await testMailServer(user.id, srv.id, {
-        tester: (s) => testMailServerConnectivity({ ...s, timeoutMs: 2000 }),
+        tester: (s) => {
+          seenUseTls = s.useTls
+          return testMailServerConnectivity({ ...s, timeoutMs: 2000 })
+        },
       })
+      expect(seenUseTls).toBe(false)
       expect(tested.check.healthy).toBe(true)
       expect(tested.check.banner).toContain('* OK')
       expect(tested.server.status).toBe('healthy')
@@ -234,5 +240,32 @@ describe('services core flows & security', () => {
 
     const resources = listResources(user.id)
     expect(Array.isArray(resources)).toBe(true)
+  })
+
+  it('deduplicates repeated inbound webhook deliveries using externalMessageId', () => {
+    const first = ingestInboundEmail({
+      toAddress: 'dedup@example.com',
+      fromAddress: 'auth@example.com',
+      subject: 'Your OTP',
+      bodyText: 'Code: 445566',
+      externalMessageId: 'resend:re_dedup_1',
+    })
+    const second = ingestInboundEmail({
+      toAddress: 'dedup@example.com',
+      fromAddress: 'auth@example.com',
+      subject: 'Your OTP',
+      bodyText: 'Code: 445566',
+      externalMessageId: 'resend:re_dedup_1',
+    })
+
+    expect(first.deduplicated).toBeUndefined()
+    expect(second.deduplicated).toBe(true)
+    expect(second.message.id).toBe(first.message.id)
+    expect(second.extractedCode).toBe('445566')
+
+    const countRow = getDb()
+      .query('SELECT COUNT(*) as c FROM messages WHERE external_message_id = ?')
+      .get('resend:re_dedup_1') as { c: number }
+    expect(countRow.c).toBe(1)
   })
 })

@@ -27,10 +27,26 @@ export function buildClearSessionCookie(): string {
 }
 
 const RATE_WINDOW_MS = 60_000
+const RATE_PRUNE_THRESHOLD = 1_000
 const rateBuckets = new Map<number, number[]>()
 
 export function resetRateLimits(): void {
   rateBuckets.clear()
+}
+
+export function pruneRateLimits(now = Date.now()): number {
+  const cutoff = now - RATE_WINDOW_MS
+  let pruned = 0
+  for (const [keyId, timestamps] of rateBuckets.entries()) {
+    const active = timestamps.filter((ts) => ts > cutoff)
+    if (active.length === 0) {
+      rateBuckets.delete(keyId)
+      pruned += 1
+    } else if (active.length !== timestamps.length) {
+      rateBuckets.set(keyId, active)
+    }
+  }
+  return pruned
 }
 
 export function hasScope(scopesCsv: string, requiredScope: string): boolean {
@@ -51,6 +67,9 @@ export function hasScope(scopesCsv: string, requiredScope: string): boolean {
 function enforceRateLimit(apiKey: ApiKeyDTO): void {
   const limit = Math.max(1, apiKey.rateLimitPerMin || 120)
   const now = Date.now()
+  if (rateBuckets.size >= RATE_PRUNE_THRESHOLD) {
+    pruneRateLimits(now)
+  }
   const cutoff = now - RATE_WINDOW_MS
   const existing = (rateBuckets.get(apiKey.id) ?? []).filter((ts) => ts > cutoff)
   if (existing.length >= limit) {
